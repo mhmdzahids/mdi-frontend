@@ -4,15 +4,15 @@ import {
   Scan,
   Camera,
   Check,
-  CheckCircle2,
   AlertCircle,
   Trash2,
   Clock,
   Printer,
-  ShoppingBag,
   Loader2,
-  ArrowRight,
-  ShieldAlert
+  X,
+  Minus,
+  Plus,
+  QrCode
 } from 'lucide-react'
 import { apiPost } from '../../utils/api'
 import { playSuccessBeep, playErrorBeep, playOrderCompleteChime } from '../../utils/soundFx'
@@ -29,12 +29,14 @@ function formatRupiah(val) {
 export default function POSPostPaymentScanModal({
   isOpen,
   onClose,
-  paidOrderInfo,
-  cartItems,
+  paymentMethod = 'CASH',
+  cartItems = [],
   onUpdateCartItems,
+  onUpdateItemQty,
   onFinalizeComplete,
   onSaveToQueue,
-  isSubmitting
+  isSubmitting,
+  isAudioEnabled = true
 }) {
   const [barcodeInput, setBarcodeInput] = useState('')
   const [isScanning, setIsScanning] = useState(false)
@@ -43,11 +45,21 @@ export default function POSPostPaymentScanModal({
   const inputRef = useRef(null)
 
   useEffect(() => {
-    if (isOpen) {
-      const timer = setTimeout(() => inputRef.current?.focus(), 120)
-      return () => clearTimeout(timer)
-    }
+    if (!isOpen) return
+    const timer = setTimeout(() => inputRef.current?.focus(), 120)
+    return () => clearTimeout(timer)
   }, [isOpen])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !isCameraOpen && !isSubmitting) {
+        onClose?.()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, isCameraOpen, isSubmitting, onClose])
 
   if (!isOpen) return null
 
@@ -56,8 +68,11 @@ export default function POSPostPaymentScanModal({
     (acc, it) => acc + ((it.scanned_lots && it.scanned_lots.length) || 0),
     0
   )
+  const totalAmount = cartItems.reduce(
+    (acc, it) => acc + ((it.price || 0) * (it.qty || 1)),
+    0
+  )
   const isComplete = totalScanned >= totalItems && totalItems > 0
-  const progressPercent = Math.min(100, Math.round((totalScanned / (totalItems || 1)) * 100))
 
   const handleScanCode = async (code) => {
     const clean = (code || '').trim().toUpperCase()
@@ -68,10 +83,10 @@ export default function POSPostPaymentScanModal({
       (it.scanned_lots || []).includes(clean)
     )
     if (isAlreadyScanned) {
-      playErrorBeep()
+      if (isAudioEnabled) playErrorBeep()
       setScanFeedback({
         type: 'error',
-        text: `Kode '${clean}' sudah di-scan di pesanan ini`
+        text: `Kode ${clean} sudah discan pada pesanan ini.`
       })
       setBarcodeInput('')
       setTimeout(() => inputRef.current?.focus(), 50)
@@ -93,20 +108,14 @@ export default function POSPostPaymentScanModal({
       )
 
       if (targetIndex < 0) {
-        // Produk ada di pesanan tapi sudah penuh, atau produk tidak ada dalam pesanan
         const isProductInCart = cartItems.some((it) => it.product_id === res.product_id)
-        playErrorBeep()
-        if (isProductInCart) {
-          setScanFeedback({
-            type: 'error',
-            text: `Kuota kemasan '${res.product_name}' sudah terpenuhi lengkap`
-          })
-        } else {
-          setScanFeedback({
-            type: 'error',
-            text: `'${clean}' adalah '${res.product_name}', tidak ada dalam pesanan ini`
-          })
-        }
+        if (isAudioEnabled) playErrorBeep()
+        setScanFeedback({
+          type: 'error',
+          text: isProductInCart
+            ? `Kuota ${res.product_name} sudah lengkap.`
+            : `Kode ${clean} milik ${res.product_name}, tidak ada di pesanan ini.`
+        })
         setBarcodeInput('')
         return
       }
@@ -123,25 +132,25 @@ export default function POSPostPaymentScanModal({
 
       const newTotalScanned = totalScanned + 1
       if (newTotalScanned >= totalItems) {
-        playOrderCompleteChime()
+        if (isAudioEnabled) playOrderCompleteChime()
         setScanFeedback({
           type: 'success',
-          text: `✓ Lengkap! ${res.product_name} (${clean}) terscan`
+          text: `${res.product_name} (${clean}) terverifikasi. Semua kemasan lengkap.`
         })
       } else {
-        playSuccessBeep()
+        if (isAudioEnabled) playSuccessBeep()
         setScanFeedback({
           type: 'success',
-          text: `✓ ${res.product_name} (${clean}) terscan (${newTotalScanned}/${totalItems})`
+          text: `${res.product_name} (${clean}) terverifikasi.`
         })
       }
 
       setBarcodeInput('')
     } catch (err) {
-      playErrorBeep()
+      if (isAudioEnabled) playErrorBeep()
       setScanFeedback({
         type: 'error',
-        text: err?.message || `'${clean}' tidak valid atau sudah terjual`
+        text: err?.message || `Kode ${clean} tidak valid atau sudah terjual.`
       })
       setBarcodeInput('')
     } finally {
@@ -151,7 +160,7 @@ export default function POSPostPaymentScanModal({
   }
 
   const handleRemoveLot = (productId, lotCode) => {
-    playErrorBeep()
+    if (isAudioEnabled) playErrorBeep()
     const updated = cartItems.map((it) => {
       if (it.product_id !== productId) return it
       return {
@@ -162,19 +171,38 @@ export default function POSPostPaymentScanModal({
     onUpdateCartItems(updated)
     setScanFeedback({
       type: 'info',
-      text: `'${lotCode}' dilepas`
+      text: `Kode ${lotCode} dilepas.`
     })
     setTimeout(() => inputRef.current?.focus(), 50)
   }
 
-  const handleSkipScan = () => {
-    const confirmSkip = window.confirm(
-      `Perhatian: Baru ${totalScanned} dari ${totalItems} kemasan yang discan.\n\nApakah Anda yakin ingin menyelesaikan transaksi tanpa merekam kode fisik kemasan?`
-    )
-    if (confirmSkip) {
-      onFinalizeComplete()
+  const handleAdjustItemQty = (item, delta) => {
+    const scannedCount = (item.scanned_lots && item.scanned_lots.length) || 0
+    const minQty = Math.max(cartItems.length === 1 ? 1 : 0, scannedCount)
+    const nextQty = item.qty + delta
+    if (nextQty < minQty) return
+
+    if (onUpdateItemQty) {
+      onUpdateItemQty(item.product_id, nextQty)
+    } else {
+      const updated = nextQty <= 0
+        ? cartItems.filter((it) => it.product_id !== item.product_id)
+        : cartItems.map((it) =>
+            it.product_id === item.product_id ? { ...it, qty: nextQty } : it
+          )
+      onUpdateCartItems(updated)
     }
+
+    setScanFeedback({
+      type: 'info',
+      text: nextQty <= 0
+        ? `${item.product_name} dihapus dari pesanan.`
+        : `Jumlah ${item.product_name} disesuaikan menjadi ${nextQty} pack.`
+    })
+    setTimeout(() => inputRef.current?.focus(), 50)
   }
+
+  const isQrisFlow = paymentMethod === 'QRIS'
 
   return (
     <AnimatePresence>
@@ -184,87 +212,65 @@ export default function POSPostPaymentScanModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs"
+          onClick={() => !isSubmitting && onClose?.()}
+          className="fixed inset-0 bg-black/55 backdrop-blur-xs"
         />
 
         {/* Modal Container */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 14 }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="post-payment-scan-title"
+          initial={{ opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 14 }}
-          transition={{ type: 'spring', damping: 25, stiffness: 340 }}
-          className="relative w-full max-w-xl z-10 flex flex-col bg-white border border-[#EDE8DF] shadow-2xl rounded-2xl overflow-hidden max-h-[92vh]"
+          exit={{ opacity: 0, scale: 0.96, y: 12 }}
+          transition={{ type: 'spring', damping: 28, stiffness: 360 }}
+          className="relative w-full max-w-lg z-10 flex flex-col bg-white border border-[#EDE8DF] shadow-xl rounded-2xl overflow-hidden max-h-[92vh]"
         >
           {/* Header */}
-          <div className="p-4 sm:p-5 border-b border-[#EDE8DF] bg-[#F5F1EB] space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#2F7D5B] text-white flex items-center justify-center shadow-xs">
-                  <CheckCircle2 className="w-5 h-5 stroke-[2.5]" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm sm:text-base font-extrabold text-[#2C3E50] font-heading block">
-                      Scan Out Kemasan Fisik
-                    </span>
-                    <span className="text-[10px] font-bold text-[#2F7D5B] bg-[#E8F5E9] border border-[#C8E6C9] px-2 py-0.5 rounded-full uppercase tracking-wider">
-                      Lunas ({paidOrderInfo?.method || 'PAID'})
-                    </span>
-                  </div>
-                  <span className="text-xs text-[#6B7B8D] mt-0.5 block">
-                    Pelanggan: <strong>{paidOrderInfo?.customerName || 'Walk-in'}</strong> · Total: {formatRupiah(paidOrderInfo?.amountPaid || paidOrderInfo?.totalAmount)}
-                  </span>
-                </div>
-              </div>
-
-              {onSaveToQueue && (
-                <button
-                  type="button"
-                  onClick={onSaveToQueue}
-                  className="h-8 px-2.5 rounded-lg bg-white border border-[#EDE8DF] hover:bg-[#EDE8DF] text-[#3A6B80] text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors shadow-2xs"
-                  title="Simpan pesanan ke antrean agar bisa discan nanti"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Simpan ke Antrean</span>
-                  <span className="sm:hidden">Antrean</span>
-                </button>
-              )}
+          <div className="px-5 pt-4 pb-3.5 border-b border-[#EDE8DF] flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2
+                id="post-payment-scan-title"
+                className="text-base font-extrabold text-[#2C3E50] font-heading"
+              >
+                Scan Kemasan Fisik
+              </h2>
+              <p className="text-xs text-[#6B7B8D] mt-0.5">
+                {isQrisFlow
+                  ? 'Scan semua kemasan sebelum menampilkan kode QRIS.'
+                  : 'Scan semua kemasan sebelum mencetak struk.'}
+              </p>
             </div>
 
-            {/* Instruction banner */}
-            <p className="text-[11px] text-[#556575] bg-white/70 border border-[#EDE8DF] rounded-lg p-2 leading-relaxed">
-              Pembayaran telah terverifikasi. Ambil kemasan dari freezer / rak penyimpanan, lalu tembak barcode fisik kemasan dengan scanner untuk memotong stok resmi pabrik.
-            </p>
-
-            {/* Progress Bar */}
-            <div className="space-y-1 pt-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[#2C3E50]">
-                  Progres Scan Kemasan:
-                </span>
-                <span className={`font-black tabular-nums ${isComplete ? 'text-[#2F7D5B]' : 'text-[#3A6B80]'}`}>
-                  {totalScanned} dari {totalItems} Pack ({progressPercent}%)
-                </span>
-              </div>
-              <div className="w-full h-2.5 bg-white border border-[#EDE8DF] rounded-full overflow-hidden">
-                <motion.div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    isComplete ? 'bg-[#2F7D5B]' : 'bg-[#3A6B80]'
-                  }`}
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-            </div>
+            {onClose && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onClose}
+                aria-label="Tutup dialog"
+                className="w-11 h-11 -mr-2 -mt-1 rounded-xl text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB] flex items-center justify-center cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80] disabled:opacity-50"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           {/* Body Content */}
-          <div className="p-4 sm:p-5 overflow-y-auto space-y-4 max-h-[50vh]">
-            {/* Barcode Scanner Input Box */}
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
+          <div className="px-5 py-4 overflow-y-auto space-y-4 max-h-[58vh]">
+            {/* Barcode Scanner Input */}
+            <div className="space-y-2">
+              <label htmlFor="post-scan-barcode-input" className="sr-only">
+                Scan barcode atau ketik kode lot kemasan
+              </label>
+              <div className="flex items-center gap-2">
                 <div className="relative flex-1">
-                  <Scan className="w-4 h-4 text-[#6B7B8D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Scan
+                    className="w-4 h-4 text-[#6B7B8D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
                   <input
+                    id="post-scan-barcode-input"
                     ref={inputRef}
                     type="text"
                     value={barcodeInput}
@@ -275,9 +281,9 @@ export default function POSPostPaymentScanModal({
                         handleScanCode(barcodeInput)
                       }
                     }}
-                    placeholder="Scan barcode kemasan fisik / ketik kode lot..."
+                    placeholder="Scan barcode atau ketik kode lot..."
                     disabled={isComplete || isScanning}
-                    className="w-full h-11 bg-[#F5F1EB] border-2 border-[#EDE8DF] focus:border-[#4685ac] focus:bg-white rounded-xl pl-9 pr-3 text-xs sm:text-sm font-semibold text-[#2C3E50] placeholder:text-[#8C9BA8] focus:outline-none transition-colors disabled:opacity-50"
+                    className="w-full h-11 bg-[#F5F1EB] border border-[#DED8CE] focus:border-[#4685ac] focus:bg-white focus:ring-2 focus:ring-[#4685ac]/20 rounded-xl pl-10 pr-3 text-xs sm:text-sm font-mono font-semibold text-[#2C3E50] placeholder:font-sans placeholder:text-[#6B7B8D] focus:outline-none transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                   />
                 </div>
 
@@ -285,10 +291,11 @@ export default function POSPostPaymentScanModal({
                   type="button"
                   onClick={() => setIsCameraOpen(true)}
                   disabled={isComplete || isScanning}
-                  className="w-11 h-11 rounded-xl bg-white border-2 border-[#EDE8DF] hover:bg-[#F5F1EB] text-[#2C3E50] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 transition-colors"
-                  title="Scan pakai kamera webcam / HP"
+                  aria-label="Scan lewat kamera"
+                  className="w-11 h-11 rounded-xl bg-white border border-[#DED8CE] hover:bg-[#F5F1EB] text-[#2C3E50] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80]"
+                  title="Scan lewat kamera"
                 >
-                  <Camera className="w-5 h-5 text-[#3A6B80]" />
+                  <Camera className="w-5 h-5 text-[#3A6B80]" aria-hidden="true" />
                 </button>
               </div>
 
@@ -299,128 +306,195 @@ export default function POSPostPaymentScanModal({
                     initial={{ opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
-                    className={`p-2 rounded-lg text-xs font-semibold flex items-center justify-between border ${
+                    role={scanFeedback.type === 'error' ? 'alert' : 'status'}
+                    aria-live="polite"
+                    className={`pl-3 pr-1.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 border ${
                       scanFeedback.type === 'success'
-                        ? 'bg-[#E8F5E9] text-[#2F7D5B] border-[#C8E6C9]'
+                        ? 'bg-[#F4FAF6] text-[#1F5D42] border-[#CDE5D7]'
                         : scanFeedback.type === 'error'
-                          ? 'bg-[#FFEBEE] text-[#D32F2F] border-[#FFCDD2]'
-                          : 'bg-[#E3F2FD] text-[#1976D2] border-[#BBDEFB]'
+                          ? 'bg-[#FEF3F2] text-[#B42318] border-[#FECDCA]'
+                          : 'bg-[#F2F7FA] text-[#2E596B] border-[#D1E3ED]'
                     }`}
                   >
-                    <span>{scanFeedback.text}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      {scanFeedback.type === 'success' ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{scanFeedback.text}</span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setScanFeedback(null)}
-                      className="text-xs hover:opacity-70 ml-2 cursor-pointer"
+                      aria-label="Tutup notifikasi scan"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center opacity-75 hover:opacity-100 hover:bg-black/5 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80]"
                     >
-                      ✕
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
 
-            {/* Checklist Produk yang Harus Discan */}
-            <div className="space-y-2">
-              <span className="text-[11px] font-bold text-[#6B7B8D] uppercase tracking-wider block">
-                Daftar Kemasan yang Harus Diserahkan:
-              </span>
-
-              <div className="space-y-2">
-                {cartItems.map((it) => {
-                  const scannedCount = (it.scanned_lots && it.scanned_lots.length) || 0
-                  const isItemDone = scannedCount >= it.qty
-
-                  return (
-                    <div
-                      key={it.product_id}
-                      className={`p-3 rounded-xl border transition-colors space-y-2 ${
-                        isItemDone
-                          ? 'bg-[#E8F5E9]/40 border-[#C8E6C9]'
-                          : 'bg-[#F5F1EB] border-[#EDE8DF]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-xs font-bold text-[#2C3E50] block">
-                            {it.product_name}
-                          </span>
-                          <span className="text-[10px] text-[#6B7B8D]">
-                            {it.spec || ''} · {it.qty} Pack Dibutuhkan
-                          </span>
-                        </div>
-
-                        <span
-                          className={`text-xs font-extrabold px-2 py-0.5 rounded-lg border tabular-nums ${
-                            isItemDone
-                              ? 'bg-[#2F7D5B] text-white border-[#2F7D5B]'
-                              : 'bg-white text-[#2C3E50] border-[#EDE8DF]'
-                          }`}
-                        >
-                          {scannedCount} / {it.qty} Pack
-                        </span>
-                      </div>
-
-                      {/* Scanned Lot Chips */}
-                      {scannedCount > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[#EDE8DF]">
-                          {(it.scanned_lots || []).map((code) => (
-                            <span
-                              key={code}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#C8E6C9] text-[10px] font-mono font-bold text-[#2F7D5B] shadow-2xs"
-                            >
-                              <span>{code}</span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveLot(it.product_id, code)}
-                                className="text-[#D32F2F] hover:bg-[#FFEBEE] p-0.5 rounded cursor-pointer"
-                                title="Hapus kode kemasan ini"
-                              >
-                                <Trash2 className="w-2.5 h-2.5" />
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
+            {/* Daftar Kemasan + Ringkasan Total */}
+            {cartItems.length === 0 ? (
+              <div className="p-5 rounded-xl border border-[#EDE8DF] bg-[#FAF8F4] text-xs text-[#556575] text-center">
+                Belum ada kemasan yang perlu discan.
               </div>
-            </div>
+            ) : (
+              <div className="border border-[#EDE8DF] rounded-xl overflow-hidden bg-white">
+                <div className="divide-y divide-[#EDE8DF]">
+                  {cartItems.map((it) => {
+                    const scannedCount = (it.scanned_lots && it.scanned_lots.length) || 0
+                    const isItemDone = scannedCount >= it.qty
+                    const minQty = Math.max(cartItems.length === 1 ? 1 : 0, scannedCount)
+                    const canDecrement = it.qty > minQty
+
+                    return (
+                      <div
+                        key={it.product_id}
+                        className={`p-3.5 transition-colors space-y-2 ${
+                          isItemDone ? 'bg-[#F4FAF6]' : 'bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <span className="text-sm font-bold text-[#2C3E50] block truncate">
+                              {it.product_name}
+                            </span>
+                            {it.spec && (
+                              <span className="text-xs text-[#6B7B8D] block mt-0.5">
+                                {it.spec}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Kontrol terpadu: Kurangi / Progress Scan / Tambah */}
+                          <div
+                            className={`inline-flex items-center rounded-xl border p-0.5 shrink-0 ${
+                              isItemDone
+                                ? 'bg-[#EAF5EE] border-[#BCE3CF]'
+                                : 'bg-[#F5F1EB] border-[#DED8CE]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              disabled={!canDecrement || isSubmitting}
+                              onClick={() => handleAdjustItemQty(it, -1)}
+                              aria-label={`Kurangi jumlah ${it.product_name}`}
+                              title={
+                                canDecrement
+                                  ? 'Kurangi jumlah jika stok lemari kurang'
+                                  : scannedCount >= it.qty
+                                    ? 'Lepas kode kemasan dulu untuk mengurangi'
+                                    : 'Minimal 1 item di pesanan'
+                              }
+                              className="w-8 h-8 rounded-lg flex items-center justify-center text-[#2C3E50] hover:bg-white cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                            >
+                              <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+
+                            <span
+                              className={`px-2.5 text-xs font-bold tabular-nums inline-flex items-center gap-1 select-none ${
+                                isItemDone ? 'text-[#1F5D42]' : 'text-[#2C3E50]'
+                              }`}
+                            >
+                              {isItemDone && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                              <span>{scannedCount} / {it.qty} pack</span>
+                            </span>
+
+                            <button
+                              type="button"
+                              disabled={isSubmitting}
+                              onClick={() => handleAdjustItemQty(it, 1)}
+                              aria-label={`Tambah jumlah ${it.product_name}`}
+                              className="w-8 h-8 rounded-lg flex items-center justify-center text-[#2C3E50] hover:bg-white cursor-pointer disabled:opacity-35 transition-colors"
+                            >
+                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Kode Kemasan Terscan */}
+                        {scannedCount > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#EDE8DF]">
+                            {(it.scanned_lots || []).map((code) => (
+                              <span
+                                key={code}
+                                className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg bg-white border border-[#CDE5D7] text-[11px] font-mono font-bold text-[#1F5D42]"
+                              >
+                                <span>{code}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveLot(it.product_id, code)}
+                                  aria-label={`Lepas kode ${code}`}
+                                  className="w-6 h-6 rounded flex items-center justify-center text-[#B42318] hover:bg-[#FEF3F2] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B42318]"
+                                  title={`Lepas kode ${code}`}
+                                >
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Ringkasan progres & tagihan di bagian bawah daftar */}
+                <div className="px-3.5 py-2.5 bg-[#FAF8F4] border-t border-[#EDE8DF] flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#556575] tabular-nums">
+                    Total ({totalScanned}/{totalItems} pack terscan)
+                  </span>
+                  <span className="text-sm font-extrabold text-[#2C3E50] tabular-nums">
+                    {formatRupiah(totalAmount)}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Footer Actions */}
-          <div className="p-4 bg-[#F5F1EB] border-t border-[#EDE8DF] flex items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={handleSkipScan}
-              className="h-10 px-3 rounded-xl bg-white border border-[#EDE8DF] hover:bg-[#EDE8DF] text-[#6B7B8D] hover:text-[#2C3E50] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-              title="Lewati scan jika ada kendala fisik pada label barcode"
-            >
-              <ShieldAlert className="w-3.5 h-3.5 text-[#E65100]" />
-              <span className="hidden sm:inline">Lewati Scan Kemasan</span>
-              <span className="sm:hidden">Lewati</span>
-            </button>
+          <div className="px-5 py-3.5 bg-[#FAF8F4] border-t border-[#EDE8DF] flex items-center justify-between gap-3">
+            {onSaveToQueue ? (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={onSaveToQueue}
+                className="min-h-[44px] px-3.5 rounded-xl bg-white border border-[#DED8CE] hover:bg-[#F5F1EB] text-[#2C3E50] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80] disabled:opacity-50"
+              >
+                <Clock className="w-4 h-4 text-[#556575]" aria-hidden="true" />
+                <span>Simpan ke Antrean</span>
+              </button>
+            ) : (
+              <span />
+            )}
 
             <button
               type="button"
-              disabled={isSubmitting || (!isComplete && totalScanned === 0)}
+              disabled={isSubmitting || !isComplete}
               onClick={onFinalizeComplete}
-              className={`h-10 px-5 rounded-xl text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                isComplete
-                  ? 'bg-[#2F7D5B] hover:bg-[#256348] ring-2 ring-[#2F7D5B]/30'
-                  : 'bg-[#3A6B80] hover:bg-[#2F586B]'
+              className={`min-h-[44px] px-5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F7D5B] ml-auto ${
+                isComplete && !isSubmitting
+                  ? 'bg-[#2F7D5B] hover:bg-[#256348] text-white cursor-pointer shadow-xs'
+                  : 'bg-[#E5E0D8] text-[#4E5965] border border-[#D4CEC3] cursor-not-allowed'
               }`}
             >
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Menyimpan Pesanan...</span>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Menyimpan...</span>
+                </>
+              ) : isQrisFlow ? (
+                <>
+                  <QrCode className="w-4 h-4" aria-hidden="true" />
+                  <span>Lanjut Bayar QRIS</span>
                 </>
               ) : (
                 <>
-                  <Printer className="w-4 h-4" />
+                  <Printer className="w-4 h-4" aria-hidden="true" />
                   <span>Selesai &amp; Cetak Struk</span>
                 </>
               )}

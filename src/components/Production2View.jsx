@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState } from 'react'
 import { useProduction1Store } from '../store/production1Store'
 import { filterAndSortLots, groupLotsByDay } from '../utils/dateFilter'
 import { PrinterIcon, ScanInIcon } from './Icons'
@@ -214,19 +214,23 @@ export default function Production2View() {
   const rawDoughLots = useProduction1Store((s) => s.doughLots)
   const rawWrapperLots = useProduction1Store((s) => s.wrapperLots)
   const rawSauceLots = useProduction1Store((s) => s.sauceLots)
+  const rawPackagingLots = useProduction1Store((s) => s.packagingRawLots)
   const rawFinishedGoodsLots = useProduction1Store((s) => s.finishedGoodsLots)
 
   const doughLots = filterAndSortLots(rawDoughLots, 'TODAY', 'OPERATOR')
   const wrapperLots = filterAndSortLots(rawWrapperLots, 'TODAY', 'OPERATOR')
   const sauceLots = filterAndSortLots(rawSauceLots, 'TODAY', 'OPERATOR')
+  const packagingLots = filterAndSortLots(rawPackagingLots || [], 'TODAY', 'OPERATOR')
   const finishedGoodsLots = filterAndSortLots(rawFinishedGoodsLots, 'TODAY', 'OPERATOR')
 
   const receiveMaterialLot = useProduction1Store((s) => s.receiveMaterialLot)
   const adjustMaterialStock = useProduction1Store((s) => s.adjustMaterialStock)
   const adjustMaterialStockBatch = useProduction1Store((s) => s.adjustMaterialStockBatch)
+  const recordMaterialUsage = useProduction1Store((s) => s.recordMaterialUsage)
   const completePackingToFG = useProduction1Store((s) => s.completePackingToFG)
   const verifyPackingFg = useProduction1Store((s) => s.verifyPackingFg)
   const openCameraScanner = useProduction1Store((s) => s.openCameraScanner)
+  const startScanSession = useProduction1Store((s) => s.startScanSession)
   const setPrintModal = useProduction1Store((s) => s.setPrintModal)
   const lastBatchPrintModal = useProduction1Store((s) => s.lastBatchPrintModal)
   const reopenLastBatchPrintModal = useProduction1Store((s) => s.reopenLastBatchPrintModal)
@@ -278,12 +282,14 @@ export default function Production2View() {
   const isPIC = canManualDispatch(userRole, currentUser)
   const canExport = canExportExcel(userRole, currentUser)
 
-  // 1. Bahan Transit Masuk (dari Produksi 1)
+  // 1. Bahan Transit Masuk (dari Produksi 1 & Logistik PPIC)
   const transitDough = doughLots.filter((d) => d.status === 'IN_TRANSIT_TO_ASSEMBLY')
   const transitWrapper = wrapperLots.filter((w) => w.status === 'IN_TRANSIT_TO_ASSEMBLY')
-  const transitSauce = sauceLots.filter((s) => s.status === 'IN_TRANSIT_TO_FINISHING')
+  const transitSauce = sauceLots.filter((s) => !s.isRawMaterial && s.status === 'IN_TRANSIT_TO_FINISHING')
+  const transitAssemblyRaw = packagingLots.filter((p) => p.status === 'IN_TRANSIT_TO_ASSEMBLY')
+  const transitFinishingRaw = packagingLots.filter((p) => p.status === 'IN_TRANSIT_TO_FINISHING')
 
-  // Inbound Cetak: Hanya Adonan dan Kulit (Saos dikirim & diterima di Meja Packing / FREEZER)
+  // Inbound Cetak: Adonan, Kulit, dan Bahan Penunjang tujuan Meja Cetak
   const allTransitLots = [
     ...transitDough.map((d) => ({
       lotCode: d.lotCode,
@@ -298,6 +304,14 @@ export default function Production2View() {
       label: w.typeName || (w.type === 'KULIT_7CM' ? 'Kulit 7cm' : 'Kulit 9cm'),
       detail: `${w.balQty || 1} bal (${w.weightKg || 15} kg)`,
       createdAt: w.createdAt
+    })),
+    ...transitAssemblyRaw.map((p) => ({
+      lotCode: p.lotCode,
+      category: 'RAW',
+      isRawMaterial: true,
+      label: p.itemName || 'Bahan Penunjang',
+      detail: `${p.quantity} ${p.unit || 'PACK'}`,
+      createdAt: p.createdAt
     }))
   ]
 
@@ -309,7 +323,13 @@ export default function Production2View() {
     (w) => w.status === 'IN_ASSEMBLY_STATION' || w.status === 'READY_IN_ASSEMBLY_STATION'
   )
   const readySauce = sauceLots.filter(
-    (s) => s.status === 'IN_FINISHING_STATION' || s.status === 'READY_IN_FINISHING_STATION'
+    (s) => !s.isRawMaterial && (s.status === 'IN_FINISHING_STATION' || s.status === 'READY_IN_FINISHING_STATION')
+  )
+  const readyAssemblyRaw = packagingLots.filter(
+    (p) => (p.status === 'IN_ASSEMBLY_STATION' || p.status === 'READY_IN_ASSEMBLY_STATION') && Number(p.quantity) > 0
+  )
+  const readyFinishingRaw = packagingLots.filter(
+    (p) => (p.status === 'IN_FINISHING_STATION' || p.status === 'READY_IN_FINISHING_STATION') && Number(p.quantity) > 0
   )
 
   const handleExportExcel = () => {
@@ -342,6 +362,17 @@ export default function Production2View() {
       detail: `${w.balQty || w.quantity || 1} bal (${w.weightKg || 15} kg)`,
       createdAt: w.createdAt,
       location: 'Bagian Cetak'
+    })),
+    ...readyAssemblyRaw.map((p) => ({
+      lotCode: p.lotCode,
+      category: 'RAW',
+      isRawMaterial: true,
+      label: p.itemName || 'Bahan Penunjang',
+      currentQty: Number(p.quantity) || 0,
+      unit: p.unit || 'PACK',
+      detail: `${p.quantity} ${p.unit || 'PACK'}`,
+      createdAt: p.createdAt,
+      location: 'Bagian Cetak'
     }))
   ]
 
@@ -349,56 +380,20 @@ export default function Production2View() {
   const filteredTransit = allTransitLots.filter(
     (item) => filterType === 'ALL' || item.category === filterType
   )
-
-  const groupedTransitLots = useMemo(() => {
-    const groups = {}
-    filteredTransit.forEach((item) => {
-      const groupKey = item.category === 'DOUGH' ? 'DOUGH' : `WRAPPER_${item.label}`
-      if (!groups[groupKey]) {
-        groups[groupKey] = {
-          id: groupKey,
-          category: item.category,
-          label: item.category === 'DOUGH' ? 'Adonan' : item.label,
-          unit: item.category === 'DOUGH' ? 'gilingan' : 'bal',
-          items: []
-        }
-      }
-      groups[groupKey].items.push(item)
-    })
-
-    return Object.values(groups).map((group) => {
-      const sortedCodes = group.items
-        .map((i) => i.lotCode)
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
-
-      let lotRange = '-'
-      if (sortedCodes.length === 1) {
-        lotRange = sortedCodes[0]
-      } else if (sortedCodes.length > 1) {
-        lotRange = `${sortedCodes[0]} s/d ${sortedCodes[sortedCodes.length - 1]}`
-      }
-
-      return {
-        ...group,
-        lotRange
-      }
-    })
-  }, [filteredTransit])
   const filteredReceived = allReceivedLots.filter(
     (item) => filterType === 'ALL' || item.category === filterType
   )
 
-  const groupedReceivedLots = useMemo(() => {
+  const groupLotItems = (items, defaultUnitFn) => {
     const groups = {}
-    filteredReceived.forEach((item) => {
-      const groupKey = item.category === 'DOUGH' ? 'DOUGH' : `WRAPPER_${item.label}`
+    items.forEach((item) => {
+      const groupKey = item.category === 'DOUGH' ? 'DOUGH' : `${item.category}_${item.label}`
       if (!groups[groupKey]) {
         groups[groupKey] = {
           id: groupKey,
           category: item.category,
           label: item.category === 'DOUGH' ? 'Adonan' : item.label,
-          unit: item.unit || (item.category === 'DOUGH' ? 'gilingan' : 'bal'),
+          unit: defaultUnitFn(item),
           items: []
         }
       }
@@ -423,7 +418,16 @@ export default function Production2View() {
         lotRange
       }
     })
-  }, [filteredReceived])
+  }
+
+  const groupedTransitLots = groupLotItems(
+    filteredTransit,
+    (item) => (item.category === 'DOUGH' ? 'gilingan' : (item.category === 'RAW' ? (item.unit || 'unit') : 'bal'))
+  )
+  const groupedReceivedLots = groupLotItems(
+    filteredReceived,
+    (item) => item.unit || (item.category === 'DOUGH' ? 'gilingan' : 'bal')
+  )
 
   const receivedSelect = useLotMultiSelect(filteredReceived)
 
@@ -446,14 +450,27 @@ export default function Production2View() {
     }
     setIsAdjusting(true)
     try {
-      const ok = await adjustMaterialStock({
-        lotCode: adjustModalLot.lotCode,
-        actionType: adjustActionType,
-        quantityUsed: adjustActionType === 'CONSUME_PARTIAL' ? Number(adjustQtyUsed) : null,
-        notes: adjustNotes
-      })
-      if (ok) {
-        setAdjustModalLot(null)
+      if (adjustModalLot.isRawMaterial) {
+        const sent = Number(adjustModalLot.currentQty) || 0
+        const used = adjustActionType === 'CONSUME_ALL' ? sent : Number(adjustQtyUsed)
+        const ok = await recordMaterialUsage({
+          lotCode: adjustModalLot.lotCode,
+          quantitySent: sent,
+          quantityUsed: Math.min(sent, used),
+          remainingAction: 'STORE_IN_ROOM',
+          notes: adjustNotes
+        })
+        if (ok) setAdjustModalLot(null)
+      } else {
+        const ok = await adjustMaterialStock({
+          lotCode: adjustModalLot.lotCode,
+          actionType: adjustActionType,
+          quantityUsed: adjustActionType === 'CONSUME_PARTIAL' ? Number(adjustQtyUsed) : null,
+          notes: adjustNotes
+        })
+        if (ok) {
+          setAdjustModalLot(null)
+        }
       }
     } finally {
       setIsAdjusting(false)
@@ -626,12 +643,13 @@ export default function Production2View() {
           {/* Tombol Utama Scan In Bahan Masuk Bergaya Halaman Giling */}
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              startScanSession('ASSEMBLY_STATION', 'SCAN_IN')
               openCameraScanner({
                 mode: 'UNIVERSAL',
                 title: 'Scan In Bahan ke Meja Cetak'
               })
-            }
+            }}
             className="w-full min-h-[104px] sm:min-h-[114px] rounded-3xl p-3 flex flex-col items-center justify-center text-center transition-all duration-150 cursor-pointer active:scale-[0.98] select-none shadow-xs hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2 relative overflow-hidden bg-[#4685ac] hover:bg-[#3d7597] text-white"
             title="Scan in bahan masuk (Adonan & Kulit)"
           >
@@ -1042,16 +1060,16 @@ export default function Production2View() {
                 <CardContent className="p-4 space-y-3">
                   <div className="flex items-center justify-between border-b border-[#EDE8DF] pb-2">
                     <span className="text-xs font-bold text-[#2C3E50] block">
-                      Penerimaan Saos dari Dapur
+                      Penerimaan Saos & Bahan Kemasan
                     </span>
-                    <Badge variant={transitSauce.length > 0 ? "warning" : "neutral"} size="sm">
-                      {transitSauce.length} kiriman · {readySauce.length} siap
+                    <Badge variant={(transitSauce.length + transitFinishingRaw.length) > 0 ? "warning" : "neutral"} size="sm">
+                      {transitSauce.length + transitFinishingRaw.length} kiriman · {readySauce.length + readyFinishingRaw.length} siap
                     </Badge>
                   </div>
 
-                  {transitSauce.length === 0 ? (
+                  {transitSauce.length === 0 && transitFinishingRaw.length === 0 ? (
                     <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 text-center text-xs text-[#6B7B8D]">
-                      Tidak ada bal saos dalam pengiriman.
+                      Tidak ada kiriman saos atau kemasan dalam pengiriman.
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1082,6 +1100,71 @@ export default function Production2View() {
                               </button>
                             )}
                           </div>
+                        </div>
+                      ))}
+
+                      {transitFinishingRaw.map((p) => (
+                        <div
+                          key={p.lotCode}
+                          className="bg-[#FAF4E6] border border-[#F3E5C1] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-[#2C3E50] block text-xs truncate">{p.itemName}</span>
+                            <span className="font-mono text-[11px] text-[#6B7B8D] tabular-nums block">
+                              {p.lotCode} · {p.quantity} {p.unit}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              startScanSession('FINISHING_STATION', 'SCAN_IN')
+                              openCameraScanner({
+                                mode: 'UNIVERSAL',
+                                title: `Scan In ${p.lotCode}`
+                              })
+                            }}
+                            className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] text-white text-xs font-bold shrink-0 cursor-pointer active:scale-95"
+                          >
+                            Scan in
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {readyFinishingRaw.length > 0 && (
+                    <div className="pt-2 border-t border-[#EDE8DF] space-y-2">
+                      <span className="text-[11px] font-bold text-[#6B7B8D] block">
+                        Bahan Kemasan di Meja Packing ({readyFinishingRaw.length})
+                      </span>
+                      {readyFinishingRaw.map((p) => (
+                        <div
+                          key={p.lotCode}
+                          className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-[#2C3E50] block text-xs truncate">{p.itemName}</span>
+                            <span className="font-mono text-[11px] text-[#6B7B8D] block">
+                              {p.lotCode} · Tersedia: <strong className="text-[#2C3E50]">{p.quantity}</strong> {p.unit}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              handleOpenAdjustModal({
+                                lotCode: p.lotCode,
+                                category: 'RAW',
+                                isRawMaterial: true,
+                                label: p.itemName,
+                                currentQty: p.quantity,
+                                unit: p.unit
+                              })
+                            }
+                          >
+                            Gunakan
+                          </Button>
                         </div>
                       ))}
                     </div>
@@ -1339,6 +1422,118 @@ export default function Production2View() {
 
               {/* Notifikasi Hasil Scan In */}
               <ScanFeedbackBanner />
+
+              {/* Penerimaan Saos & Bahan Kemasan Masuk (Wajib Scan In Kamera - Tanpa Tombol Terima Manual) */}
+              {(transitSauce.length > 0 || transitFinishingRaw.length > 0 || readyFinishingRaw.length > 0) && (
+                <Card className="border-[#EDE8DF] bg-white shadow-2xs">
+                  <CardContent className="p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-[#EDE8DF] pb-2">
+                      <span className="text-xs font-bold text-[#2C3E50] block">
+                        Penerimaan Saos & Bahan Kemasan
+                      </span>
+                      <Badge variant={(transitSauce.length + transitFinishingRaw.length) > 0 ? 'warning' : 'neutral'} size="sm">
+                        {transitSauce.length + transitFinishingRaw.length} kiriman · {readySauce.length + readyFinishingRaw.length} siap
+                      </Badge>
+                    </div>
+
+                    {(transitSauce.length > 0 || transitFinishingRaw.length > 0) && (
+                      <div className="space-y-2">
+                        {transitSauce.map((s) => (
+                          <div
+                            key={s.lotCode}
+                            className="bg-[#FAF4E6] border border-[#F3E5C1] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
+                          >
+                            <div>
+                              <span className="tabular-nums font-bold text-[#2C3E50] block text-xs">{s.lotCode}</span>
+                              <span className="text-[11px] text-[#6B7B8D] tabular-nums">
+                                {s.typeName || (s.type === 'MINI' ? 'Saos mini' : 'Saos reguler')} · 1 bal
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                startScanSession('FINISHING_STATION', 'SCAN_IN')
+                                openCameraScanner({
+                                  mode: 'UNIVERSAL',
+                                  title: `Scan In ${s.lotCode}`
+                                })
+                              }}
+                              className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] text-white text-xs font-bold shrink-0 cursor-pointer active:scale-95"
+                            >
+                              Scan in
+                            </button>
+                          </div>
+                        ))}
+
+                        {transitFinishingRaw.map((p) => (
+                          <div
+                            key={p.lotCode}
+                            className="bg-[#FAF4E6] border border-[#F3E5C1] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#2C3E50] block text-xs truncate">{p.itemName}</span>
+                              <span className="font-mono text-[11px] text-[#6B7B8D] tabular-nums block">
+                                {p.lotCode} · {p.quantity} {p.unit}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                startScanSession('FINISHING_STATION', 'SCAN_IN')
+                                openCameraScanner({
+                                  mode: 'UNIVERSAL',
+                                  title: `Scan In ${p.lotCode}`
+                                })
+                              }}
+                              className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] text-white text-xs font-bold shrink-0 cursor-pointer active:scale-95"
+                            >
+                              Scan in
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {readyFinishingRaw.length > 0 && (
+                      <div className="pt-2 border-t border-[#EDE8DF] space-y-2">
+                        <span className="text-[11px] font-bold text-[#6B7B8D] block">
+                          Bahan Kemasan di Meja Packing ({readyFinishingRaw.length})
+                        </span>
+                        {readyFinishingRaw.map((p) => (
+                          <div
+                            key={p.lotCode}
+                            className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#2C3E50] block text-xs truncate">{p.itemName}</span>
+                              <span className="font-mono text-[11px] text-[#6B7B8D] block">
+                                {p.lotCode} · Tersedia: <strong className="text-[#2C3E50]">{p.quantity}</strong> {p.unit}
+                              </span>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                handleOpenAdjustModal({
+                                  lotCode: p.lotCode,
+                                  category: 'RAW',
+                                  isRawMaterial: true,
+                                  label: p.itemName,
+                                  currentQty: p.quantity,
+                                  unit: p.unit
+                                })
+                              }
+                            >
+                              Gunakan
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
 
               {/* Daftar Kemasan Belum Di-Scan */}
               <Card className="border-[#EDE8DF] bg-white shadow-2xs">

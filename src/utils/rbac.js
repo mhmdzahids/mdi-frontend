@@ -21,6 +21,31 @@ export function hasAnyPermission(permissionCodes = [], currentUser) {
   return permissionCodes.some((code) => perms.includes(code))
 }
 
+const P1_STAGE_VIEW_PERMS = [
+  'plan:view',
+  'ppic_recap:view',
+  'inbound:view',
+  'meat:view',
+  'seasoning:view',
+  'wrapper:view',
+  'sauce:view'
+]
+
+const P2_STAGE_VIEW_PERMS = [
+  'prod2_assembly:view',
+  'prod2_packing:view',
+  'freezer_sales:view',
+  'pos:view'
+]
+
+export function hasCrossStageAccess(currentUser) {
+  if (!currentUser) return false
+  if (currentUser.is_superadmin) return true
+  const hasP1 = hasAnyPermission(P1_STAGE_VIEW_PERMS, currentUser)
+  const hasP2 = hasAnyPermission(P2_STAGE_VIEW_PERMS, currentUser)
+  return (hasP1 && hasP2) || canAccess('plan:update', currentUser)
+}
+
 /**
  * Pemetaan izin minimal yang disyaratkan untuk melihat/mengakses setiap stasiun & rute.
  */

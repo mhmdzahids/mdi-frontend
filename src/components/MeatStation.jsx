@@ -7,8 +7,7 @@ import {
   MinusIcon,
   PlusIcon,
   ChevronDownIcon,
-  XIcon,
-  CameraIcon
+  XIcon
 } from './Icons'
 import StationTargetBanner from './StationTargetBanner'
 import BatchPrintSelectionBar from './BatchPrintSelectionBar'
@@ -134,7 +133,6 @@ export default function MeatStation() {
   const gilinganInput = 1
   const [isSendingDough, setIsSendingDough] = useState(false)
   const [isReceivingBumbu, setIsReceivingBumbu] = useState(false)
-  const [isScanningIn, setIsScanningIn] = useState(null)
 
   // State Modal 3-Metrik Pemakaian Bahan Baku (Bumbu Sparta maupun Daging/Campuran)
   const [bumbuModalLot, setBumbuModalLot] = useState(null)
@@ -161,9 +159,8 @@ export default function MeatStation() {
   const voidLots = useProduction1Store((s) => s.voidLots)
   const setPrintModal = useProduction1Store((s) => s.setPrintModal)
   const openCameraScanner = useProduction1Store((s) => s.openCameraScanner)
+  const startScanSession = useProduction1Store((s) => s.startScanSession)
   const openBatchPrintModal = useProduction1Store((s) => s.openBatchPrintModal)
-  const triggerScanTransition = useProduction1Store((s) => s.triggerScanTransition)
-  const fetchInitialData = useProduction1Store((s) => s.fetchInitialData)
 
   const filteredDoughLots = filterAndSortLots(doughLots, 'TODAY', 'OPERATOR')
   const filteredSeasoningLots = filterAndSortLots(seasoningLots, 'TODAY', 'OPERATOR')
@@ -176,8 +173,7 @@ export default function MeatStation() {
   const incomingRawMeatLots = rawMeatLots.filter(
     (l) =>
       l.status === 'IN_TRANSIT_TO_MEAT_MIXING' ||
-      l.status === 'IN_TRANSIT_TO_MEAT_STATION' ||
-      (l.status && l.status.startsWith('IN_TRANSIT_TO_'))
+      l.status === 'IN_TRANSIT_TO_MEAT_STATION'
   )
   const availableRawMeatLots = rawMeatLots.filter(
     (l) =>
@@ -316,17 +312,12 @@ export default function MeatStation() {
     }
   }
 
-  const handleScanInMaterial = async (lotCode) => {
-    if (isScanningIn) return
-    setIsScanningIn(lotCode)
-    try {
-      const res = await triggerScanTransition(lotCode, 'MEAT_STATION', null, 'SCAN_IN')
-      if (res?.success) {
-        await fetchInitialData(true)
-      }
-    } finally {
-      setIsScanningIn(null)
-    }
+  const handleScanInMaterial = (lotCode) => {
+    startScanSession('MEAT_STATION', 'SCAN_IN')
+    openCameraScanner({
+      mode: 'UNIVERSAL',
+      title: `Scan In ${lotCode}`
+    })
   }
 
   // Buka Modal 3-Metrik Bahan Baku (Bumbu Sparta maupun Daging/Campuran)
@@ -792,28 +783,12 @@ export default function MeatStation() {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() =>
-                          openCameraScanner({
-                            mode: 'UNIVERSAL',
-                            title: `Scan In ${m.lotCode}`
-                          })
-                        }
-                        className="w-8 h-8 rounded-xl border border-[#EDE8DF] bg-white hover:bg-[#F5F1EB] flex items-center justify-center text-[#2C3E50] transition-colors cursor-pointer active:scale-95"
-                        title="Scan dengan kamera"
-                        aria-label="Scan dengan kamera"
-                      >
-                        <CameraIcon className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isScanningIn === m.lotCode}
                         onClick={() => handleScanInMaterial(m.lotCode)}
-                        className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0 disabled:opacity-50"
-                        title={`Scan in lot ${m.lotCode}`}
+                        className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
+                        title={`Scan kamera untuk terima ${m.lotCode}`}
                       >
                         <ScanIcon className="w-3.5 h-3.5 text-white stroke-[2.2]" />
-                        <span>{isScanningIn === m.lotCode ? '...' : 'Scan in'}</span>
+                        <span>Scan in</span>
                       </button>
                     </div>
                   </div>
@@ -1101,12 +1076,13 @@ export default function MeatStation() {
       <BatchPrintSelectionBar
         selectedCount={doughSelect.selectedCount}
         canOpenQr={canOpenQr(userRole, currentUser)}
-        onScanOut={() =>
+        onScanOut={() => {
+          startScanSession('MEAT_STATION', 'SCAN_OUT')
           openCameraScanner({
             mode: 'UNIVERSAL',
             title: 'Scan Out Adonan ke Meja Cetak'
           })
-        }
+        }}
         scanOutLabel="Scan out"
         onManualDispatch={isPIC ? handleSendSelectedDough : undefined}
         manualDispatchLabel="Kirim"

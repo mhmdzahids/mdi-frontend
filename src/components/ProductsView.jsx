@@ -37,6 +37,7 @@ export default function ProductsView() {
   const currentUser = useProduction1Store((s) => s.currentUser)
   const isDevMode = useProduction1Store((s) => s.isDevMode)
 
+  const canViewWarehouseStock = canAccess('freezer_sales:view', currentUser, isDevMode)
   const canViewPrice = canAccess('freezer_sales:view_price', currentUser, isDevMode)
   const canEditPrice = canAccess('freezer_sales:edit_price', currentUser, isDevMode)
 
@@ -48,6 +49,7 @@ export default function ProductsView() {
   const [isLoadingSummary, setIsLoadingSummary] = useState(false)
 
   const fetchInventorySummary = useCallback(async () => {
+    if (!canViewWarehouseStock) return
     try {
       setIsLoadingSummary(true)
       const res = await apiGet('/pos/inventory-summary', { silent: true })
@@ -59,7 +61,7 @@ export default function ProductsView() {
     } finally {
       setIsLoadingSummary(false)
     }
-  }, [])
+  }, [canViewWarehouseStock])
 
   useEffect(() => {
     fetchCatalogProducts()
@@ -119,8 +121,10 @@ export default function ProductsView() {
 
   return (
     <div className="space-y-3.5 pb-28">
-      {/* 1. DASHBOARD RINGKASAN SALDO STOK BARANG JADI (GUDANG SALES & FREEZER) */}
-      <Card className="border border-[#EDE8DF] shadow-xs">
+      {canViewWarehouseStock && (
+        <>
+          {/* 1. DASHBOARD RINGKASAN SALDO STOK BARANG JADI (GUDANG SALES & FREEZER) */}
+          <Card className="border border-[#EDE8DF] shadow-xs">
         <CardContent className="p-4 space-y-3">
           <div className="flex items-center justify-between border-b border-[#EDE8DF] pb-2">
             <div className="flex items-center gap-2">
@@ -358,7 +362,7 @@ export default function ProductsView() {
       </Card>
 
       {/* RIWAYAT GELOMBANG PENERIMAAN HARI INI */}
-      {salesReceiptLogs.length > 0 && (
+      {canViewWarehouseStock && salesReceiptLogs.length > 0 && (
         <Card className="border border-[#EDE8DF] shadow-xs">
           <CardContent className="p-3.5 space-y-2.5">
             <div className="flex items-center justify-between border-b border-[#EDE8DF] pb-2">
@@ -408,11 +412,24 @@ export default function ProductsView() {
           </CardContent>
         </Card>
       )}
-      {/* LIST KATALOG PRODUK (Format Kartu Barang Masuk) */}
+        </>
+      )}
+      {/* LIST KATALOG PRODUK */}
       <div className="space-y-2.5 pt-1">
-        <span className="text-xs font-bold text-[#6B7B8D] block px-1">
-          Katalog produk POS
-        </span>
+        {!canViewWarehouseStock ? (
+          <div className="px-1">
+            <h1 className="text-sm sm:text-base font-bold text-[#2C3E50] font-heading">
+              Katalog Harga &amp; Diskon
+            </h1>
+            <p className="text-xs text-[#6B7B8D]">
+              Pilih produk untuk ubah harga, foto, atau status jual.
+            </p>
+          </div>
+        ) : (
+          <span className="text-xs font-bold text-[#6B7B8D] block px-1">
+            Katalog produk POS
+          </span>
+        )}
 
         {products.map((product) => {
           const isPriceEmpty = !product.price || product.price <= 0

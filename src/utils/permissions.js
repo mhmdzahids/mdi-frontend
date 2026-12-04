@@ -20,11 +20,7 @@ export function isPpicAyu(currentUser = null) {
   const user = resolveUser(currentUser)
   if (!user) return false
   if (user.is_superadmin) return true
-  return (
-    canAccess('plan:update', user) ||
-    canAccess('plan:view', user) ||
-    canAccess('ppic_recap:view', user)
-  )
+  return canAccess('plan:update', user) || canAccess('ppic_recap:notes', user)
 }
 
 /**
@@ -54,7 +50,6 @@ export function canOpenQr(userRole, currentUser = null) {
   return (
     canAccess('barcode:generate', user) ||
     canAccess('plan:update', user) ||
-    canAccess('plan:view', user) ||
     isPpicAyu(user)
   )
 }
@@ -71,14 +66,29 @@ export function canManualDispatch(userRole, currentUser = null) {
   const user = resolveUser(currentUser)
   if (!user) return false
   if (user.is_superadmin) return true
+
+  const roleUpper = String(user.role || userRole || '').toUpperCase()
+  const opUpper = String(user.operator_id || '').toUpperCase()
+  const subLower = String(user.username || user.sub || '').toLowerCase()
+
+  if (
+    roleUpper === 'STAKEHOLDER' ||
+    roleUpper === 'SUPERVISOR' ||
+    roleUpper === 'PPIC' ||
+    roleUpper === 'ADMIN' ||
+    opUpper.startsWith('PIC-') ||
+    opUpper.startsWith('PPIC-') ||
+    opUpper.startsWith('STK-') ||
+    subLower.startsWith('pic_') ||
+    subLower === 'ppic_ayu' ||
+    subLower === 'supervisor'
+  ) {
+    return true
+  }
+
   return (
-    canAccess('meat:operate', user) ||
-    canAccess('seasoning:operate', user) ||
-    canAccess('wrapper:operate', user) ||
-    canAccess('sauce:operate', user) ||
-    canAccess('prod2_assembly:operate', user) ||
-    canAccess('prod2_packing:operate', user) ||
-    canAccess('plan:update', user)
+    canAccess('plan:update', user) ||
+    canAccess('scan:settings', user)
   )
 }
 

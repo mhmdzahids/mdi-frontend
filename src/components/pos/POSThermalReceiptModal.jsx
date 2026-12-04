@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { Printer, Check, X, Share2, Receipt } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
+import logoReceipt from '../../assets/logo_receipt.webp'
 
 function formatRupiah(val) {
   return new Intl.NumberFormat('id-ID', {
@@ -34,7 +35,9 @@ function formatDate(dateStr) {
 export default function POSThermalReceiptModal({
   isOpen,
   onClose,
-  order
+  order,
+  storeAddress = '',
+  storePhone = ''
 }) {
   const receiptRef = useRef(null)
 
@@ -50,12 +53,15 @@ export default function POSThermalReceiptModal({
     window.print()
   }
 
+  const storeContactLine = [storeAddress, storePhone ? `Telp ${storePhone}` : ''].filter(Boolean).join(' • ')
+
   const handleShare = async () => {
-    const text = `🥟 *STRUK RESMI PABRIK DIMSUM MDI*\nNo: #${order.order_no}\nTanggal: ${formatDate(order.completed_at || order.created_at)}\nKasir: ${order.cashier_name || 'Kasir'}\nTotal: ${formatRupiah(totalAmount)}\nBayar: ${formatRupiah(amountPaid)} (${order.payment_method})\nKembalian: ${formatRupiah(change)}\nTerima kasih!`
+    const contactLine = storeContactLine ? `\n${storeContactLine}` : ''
+    const text = `*STRUK RESMI MAKAN DIMSUM INDONESIA*${contactLine}\nNo: #${order.order_no}\nTanggal: ${formatDate(order.completed_at || order.created_at)}\nKasir: ${order.cashier_name || 'Kasir'}\nTotal: ${formatRupiah(totalAmount)}\nBayar: ${formatRupiah(amountPaid)} (${order.payment_method})\nKembalian: ${formatRupiah(change)}\nTerima kasih!`
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Struk Dimsum #${order.order_no}`,
+          title: `Struk Makan Dimsum Indonesia #${order.order_no}`,
           text
         })
       } catch {
@@ -112,18 +118,24 @@ export default function POSThermalReceiptModal({
           >
             {/* Store Branding */}
             <div className="text-center space-y-1 pb-3 border-b border-dashed border-[#B7C3CE]">
-              <div className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#2C3E50] text-white text-lg mb-1">
-                🥟
-              </div>
-              <h2 className="text-sm font-extrabold font-heading tracking-tight uppercase text-[#2C3E50]">
-                PABRIK DIMSUM MDI
+              <img
+                src={logoReceipt}
+                alt="Makan Dimsum Indonesia"
+                width={180}
+                height={78}
+                className="h-12 w-auto object-contain mx-auto select-none"
+              />
+              <h2 className="text-sm font-extrabold font-heading tracking-tight text-[#2C3E50]">
+                Makan Dimsum Indonesia
               </h2>
               <p className="text-[10px] text-[#556575] leading-tight">
-                Factory Outlet & Traceability POS
+                Factory Outlet &amp; Traceability POS
               </p>
-              <p className="text-[9px] text-[#6B7B8D]">
-                Jl. Raya Industri Dimsum No. 8 • Telp 0812-3456-7890
-              </p>
+              {storeContactLine && (
+                <p className="text-[9px] text-[#6B7B8D]">
+                  {storeContactLine}
+                </p>
+              )}
             </div>
 
             {/* Meta Info */}

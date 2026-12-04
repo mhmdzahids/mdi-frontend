@@ -1,4 +1,4 @@
-import { FileText, ShieldCheck, ShoppingBag } from 'lucide-react'
+import { FileText, ShieldCheck, ShoppingBag, ListOrdered, History, BarChart3, SlidersHorizontal } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useProduction1Store } from '../../store/production1Store'
 import { Avatar } from '../ui/Avatar'
@@ -49,7 +49,12 @@ export default function BottomNav() {
 
   const isSuper = Boolean(currentUser?.is_superadmin)
   const isCurrentlyAdmin = isAdminActive || (isSuper && !isProfileActive)
-  const isPOSPage = activeProductionStage === 'PROD_2' && activeProd2Tab === 'POS' && !isProfileActive && !isCurrentlyAdmin && !editingProduct
+  const isPOSPage =
+    activeProductionStage === 'PROD_2' &&
+    ['POS', 'POS_QUEUE', 'POS_RECAP'].includes(activeProd2Tab) &&
+    !isProfileActive &&
+    !isCurrentlyAdmin &&
+    !editingProduct
 
   // 1. Super Admin: Admin | Profil (Hanya 2 tab terpusat)
   if (isSuper) {
@@ -156,6 +161,39 @@ export default function BottomNav() {
         icon: ShoppingBag,
         isActive: !isProfileActive && activeProd2Tab === 'POS',
         onClick: () => setProd2Tab('POS')
+      })
+    }
+    if (canAccess('pos:manage_orders', currentUser)) {
+      candidateTabs.push({
+        key: 'POS_QUEUE',
+        label: 'Antrean',
+        icon: ListOrdered,
+        isActive: !isProfileActive && activeProd2Tab === 'POS_QUEUE',
+        onClick: () => setProd2Tab('POS_QUEUE')
+      })
+    }
+    if (canAccess('pos:view', currentUser)) {
+      const isSupervisorRecap = canAccess('pos:view_revenue', currentUser)
+      candidateTabs.push({
+        key: 'POS_RECAP',
+        label: isSupervisorRecap ? 'Omzet' : 'Riwayat',
+        icon: isSupervisorRecap ? BarChart3 : History,
+        isActive: !isProfileActive && activeProd2Tab === 'POS_RECAP',
+        onClick: () => setProd2Tab('POS_RECAP')
+      })
+    }
+    if (
+      !canAccess('freezer_sales:view', currentUser) &&
+      (canAccess('freezer_sales:edit_price', currentUser) ||
+        canAccess('freezer_sales:update', currentUser) ||
+        canAccess('promotions:view', currentUser))
+    ) {
+      candidateTabs.push({
+        key: 'POS_MANAGE',
+        label: 'Kelola',
+        icon: SlidersHorizontal,
+        isActive: !isProfileActive && activeProd2Tab === 'POS_MANAGE',
+        onClick: () => setProd2Tab('POS_MANAGE')
       })
     }
     if (canAccess('logs:view', currentUser)) {
@@ -270,7 +308,7 @@ export default function BottomNav() {
                 whileTap={shouldReduceMotion ? undefined : { scale: 0.92 }}
                 onClick={tab.onClick}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative w-full max-w-[80px] min-h-[48px] min-w-[48px] flex flex-col items-center justify-center transition-colors cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80] focus-visible:ring-offset-2 py-1.5 px-0.5 ${
+                className={`relative w-full max-w-[96px] sm:max-w-[120px] min-h-[48px] min-w-[48px] flex flex-col items-center justify-center transition-colors cursor-pointer rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80] focus-visible:ring-offset-2 py-1.5 px-1 ${
                   isActive ? 'text-[#3A6B80]' : 'text-[#556575] hover:text-[#2C3E50]'
                 }`}
               >

@@ -49,6 +49,12 @@ export function getHashFromState(
         return '#/prod2/products'
       case 'POS':
         return '#/pos'
+      case 'POS_QUEUE':
+        return '#/pos/antrean'
+      case 'POS_RECAP':
+        return '#/pos/riwayat'
+      case 'POS_MANAGE':
+        return '#/pos/kelola'
       case 'LOGS':
         return '#/prod2/logs'
       default:
@@ -170,6 +176,15 @@ export function getStateFromHash(hash) {
   }
 
   // Rute Produksi 1 & Navigasi Umum
+  if (clean === 'pos/antrean' || clean === 'pos/queue') {
+    return { stage: 'PROD_2', prod2Tab: 'POS_QUEUE' }
+  }
+  if (clean === 'pos/riwayat' || clean === 'pos/omzet' || clean === 'pos/rekap') {
+    return { stage: 'PROD_2', prod2Tab: 'POS_RECAP' }
+  }
+  if (clean === 'pos/kelola' || clean === 'pos/katalog' || clean === 'pos/promo') {
+    return { stage: 'PROD_2', prod2Tab: 'POS_MANAGE' }
+  }
   if (clean === 'pos' || clean === 'kasir') {
     return { stage: 'PROD_2', prod2Tab: 'POS' }
   }

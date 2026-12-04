@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Users, Shield, History, Key, Ticket } from 'lucide-react'
+import { Users, Shield, History, Key, Ticket, Wallet } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useProduction1Store } from '../../store/production1Store'
 import { apiGet } from '../../utils/api'
@@ -8,6 +8,7 @@ import AdminUsersTab from './AdminUsersTab'
 import AdminRolesTab from './AdminRolesTab'
 import AdminAuditLogsTab from './AdminAuditLogsTab'
 import AdminApiKeysTab from './AdminApiKeysTab'
+import AdminPaymentSettingsTab from './AdminPaymentSettingsTab'
 import AdminUserFormPage from './AdminUserFormPage'
 import AdminRoleFormPage from './AdminRoleFormPage'
 import PromotionsManagementView from '../promotions/PromotionsManagementView'
@@ -23,6 +24,7 @@ export default function AdminView() {
   const canViewPromotions = canAccess('promotions:view', currentUser)
   const canViewLogs = canAccess('admin_audit_logs:view', currentUser)
   const canViewApiKeys = Boolean(currentUser?.is_superadmin)
+  const canManagePayment = Boolean(currentUser?.is_superadmin || canAccess('admin_users:update', currentUser))
 
   const [roles, setRoles] = useState([])
   const [isLoadingRoles, setIsLoadingRoles] = useState(true)
@@ -187,6 +189,21 @@ export default function AdminView() {
             <span className="hidden sm:inline">API Key</span>
           </button>
         )}
+
+        {canManagePayment && (
+          <button
+            type="button"
+            onClick={() => setActiveAdminTab('PAYMENT')}
+            className={`min-h-[44px] flex-1 min-w-[70px] rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              activeAdminTab === 'PAYMENT'
+                ? 'bg-white text-[#3A6B80] shadow-2xs border border-[#6A9DB3]/30'
+                : 'text-[#64748B] hover:text-[#2C3E50]'
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span className="hidden sm:inline">Pembayaran</span>
+          </button>
+        )}
       </div>
 
       {/* Tab Content */}
@@ -206,6 +223,7 @@ export default function AdminView() {
         {activeAdminTab === 'PROMOTIONS' && canViewPromotions && <PromotionsManagementView />}
         {activeAdminTab === 'LOGS' && canViewLogs && <AdminAuditLogsTab />}
         {activeAdminTab === 'API_KEYS' && canViewApiKeys && <AdminApiKeysTab />}
+        {activeAdminTab === 'PAYMENT' && canManagePayment && <AdminPaymentSettingsTab />}
       </motion.div>
     </div>
   )

@@ -208,6 +208,7 @@ export default function SupplierInboundView() {
   const createSupplierOutbound = useProduction1Store((s) => s.createSupplierOutbound)
 
   const openBatchPrintModal = useProduction1Store((s) => s.openBatchPrintModal)
+  const setPrintModal = useProduction1Store((s) => s.setPrintModal)
   const operatorName = useProduction1Store((s) => s.operatorName)
   const operatorId = useProduction1Store((s) => s.operatorId)
   const userRole = useProduction1Store((s) => s.userRole)
@@ -629,7 +630,6 @@ export default function SupplierInboundView() {
     try {
       await createSupplierOutbound({
         inbound_id: stockOutItem.inbound_id,
-        lot_qr_code: getInboundLotCode(stockOutItem),
         category: stockOutItem.category,
         item_name: stockOutItem.item_name,
         quantity: numQty,
@@ -1290,9 +1290,23 @@ export default function SupplierInboundView() {
                 {item.lot_qr_code}
               </span>
             </div>
-            <span className="text-[10px] text-[#8C9BA8] uppercase font-bold shrink-0">
-              Kode QR Lot
-            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setPrintModal({
+                  lotCode: item.lot_qr_code,
+                  title: `KIRIMAN BAHAN (${item.category || 'LOGISTIK'})`,
+                  detail: `${item.item_name} → ${targetStationName}`,
+                  weight: `${item.quantity} ${formatUnitDisplay(item.unit)}`,
+                  createdAt: timeFormatted || '-'
+                })
+              }}
+              className="h-8 px-2.5 bg-white hover:bg-[#F5F1EB] border border-[#EDE8DF] rounded-lg text-[11px] font-bold text-[#2C3E50] flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 shadow-2xs"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#4685ac]" />
+              <span>Buka QR</span>
+            </button>
           </div>
         )}
       </CardShell>

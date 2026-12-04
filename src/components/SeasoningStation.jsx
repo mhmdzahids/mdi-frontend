@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useProduction1Store } from '../store/production1Store'
 import { filterAndSortLots, groupLotsByDay } from '../utils/dateFilter'
-import { PrinterIcon, ScanIcon, MinusIcon, PlusIcon, CameraIcon } from './Icons'
+import { PrinterIcon, ScanIcon, MinusIcon, PlusIcon } from './Icons'
 import BatchPrintSelectionBar from './BatchPrintSelectionBar'
 import { useLotMultiSelect } from '../hooks/useLotMultiSelect'
 import { useLongPress } from '../hooks/useLongPress'
@@ -125,6 +125,7 @@ export default function SeasoningStation() {
   const reopenLastBatchPrintModal = useProduction1Store((s) => s.reopenLastBatchPrintModal)
   const openBatchPrintModal = useProduction1Store((s) => s.openBatchPrintModal)
   const openCameraScanner = useProduction1Store((s) => s.openCameraScanner)
+  const startScanSession = useProduction1Store((s) => s.startScanSession)
 
   const scanModeSettings = useProduction1Store((s) => s.scanModeSettings)
 
@@ -138,7 +139,6 @@ export default function SeasoningStation() {
   const [activeSeasoningTab, setActiveSeasoningTab] = useState('KARUNG') // 'KARUNG' | 'BAHAN'
   const [sackInput, setSackInput] = useState(() => Math.max(1, targetBumbuKarung || 1))
   const [isSending, setIsSending] = useState(false)
-  const [isScanningIn, setIsScanningIn] = useState(null)
 
   // State Modal 3-Metrik Pemakaian Bahan Baku
   const [rawModalLot, setRawModalLot] = useState(null)
@@ -149,8 +149,6 @@ export default function SeasoningStation() {
   const [isSavingRaw, setIsSavingRaw] = useState(false)
 
   const recordMaterialUsage = useProduction1Store((s) => s.recordMaterialUsage)
-  const triggerScanTransition = useProduction1Store((s) => s.triggerScanTransition)
-  const fetchInitialData = useProduction1Store((s) => s.fetchInitialData)
 
   const filteredSeasoningLots = filterAndSortLots(seasoningLots, 'TODAY', 'OPERATOR')
 
@@ -166,8 +164,7 @@ export default function SeasoningStation() {
   const incomingRawLots = rawMaterialLots.filter(
     (l) =>
       l.status === 'IN_TRANSIT_TO_SEASONING' ||
-      l.status === 'IN_TRANSIT_TO_SEASONING_STATION' ||
-      (l.status && l.status.startsWith('IN_TRANSIT_TO_'))
+      l.status === 'IN_TRANSIT_TO_SEASONING_STATION'
   )
   const availableRawMaterials = rawMaterialLots.filter(
     (l) =>
@@ -230,17 +227,12 @@ export default function SeasoningStation() {
     }
   }
 
-  const handleScanInMaterial = async (lotCode) => {
-    if (isScanningIn) return
-    setIsScanningIn(lotCode)
-    try {
-      const res = await triggerScanTransition(lotCode, 'SEASONING_STATION', null, 'SCAN_IN')
-      if (res?.success) {
-        await fetchInitialData(true)
-      }
-    } finally {
-      setIsScanningIn(null)
-    }
+  const handleScanInMaterial = (lotCode) => {
+    startScanSession('SEASONING_STATION', 'SCAN_IN')
+    openCameraScanner({
+      mode: 'UNIVERSAL',
+      title: `Scan In ${lotCode}`
+    })
   }
 
   const handleOpenRawModal = (item) => {
@@ -557,12 +549,13 @@ export default function SeasoningStation() {
           <BatchPrintSelectionBar
             selectedCount={seasoningSelect.selectedCount}
             canOpenQr={canOpenQr(userRole, currentUser)}
-            onScanOut={() =>
+            onScanOut={() => {
+              startScanSession('SEASONING_STATION', 'SCAN_OUT')
               openCameraScanner({
                 mode: 'UNIVERSAL',
                 title: 'Scan Out Karung Bumbu ke Mixer'
               })
-            }
+            }}
             scanOutLabel="Scan out"
             onManualDispatch={isPIC ? handleSendSelected : undefined}
             manualDispatchLabel="Kirim terpilih"
@@ -622,27 +615,12 @@ export default function SeasoningStation() {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() =>
-                          openCameraScanner({
-                            mode: 'UNIVERSAL',
-                            title: `Scan In ${b.lotCode}`
-                          })
-                        }
-                        className="w-8 h-8 rounded-xl border border-[#EDE8DF] bg-white hover:bg-[#F5F1EB] flex items-center justify-center text-[#2C3E50] transition-colors cursor-pointer active:scale-95"
-                        title="Scan dengan kamera"
-                        aria-label="Scan dengan kamera"
-                      >
-                        <CameraIcon className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isScanningIn === b.lotCode}
                         onClick={() => handleScanInMaterial(b.lotCode)}
-                        className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
-                        title={`Scan in lot ${b.lotCode}`}
+                        className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
+                        title={`Scan kamera untuk terima ${b.lotCode}`}
                       >
                         <ScanIcon className="w-3.5 h-3.5 text-white stroke-[2.2]" />
-                        <span>{isScanningIn === b.lotCode ? '...' : 'Scan in'}</span>
+                        <span>Scan in</span>
                       </button>
                     </div>
                   </div>

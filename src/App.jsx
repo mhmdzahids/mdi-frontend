@@ -18,16 +18,15 @@ import ProfileView from './components/ProfileView'
 import AdminView from './components/admin/AdminView'
 import ProductEditPage from './components/ProductEditPage'
 import POSView from './components/pos/POSView'
+import POSStoreManageView from './components/pos/POSStoreManageView'
 import ForbiddenView from './components/ForbiddenView'
 import LoginScreen from './components/LoginScreen'
-import DevModeRibbon from './components/DevModeRibbon'
 import BottomNav from './components/navigation/BottomNav'
 import StationSheet from './components/navigation/StationSheet'
 import { MixerIcon, BagIcon, WrapperIcon, SauceIcon } from './components/Icons'
-import { SegmentedControl } from './components/ui/SegmentedControl'
 import { Avatar } from './components/ui/Avatar'
 import { useHashNavigation } from './utils/useHashNavigation'
-import { canAccess } from './utils/rbac'
+import { canAccess, hasCrossStageAccess } from './utils/rbac'
 import { ArrowLeftRight, ChevronDown } from 'lucide-react'
 import { motion } from 'motion/react'
 import logoAdmin from './assets/logo_admin.png'
@@ -58,12 +57,10 @@ export default function App() {
   const stopAutoSync = useProduction1Store((s) => s.stopAutoSync)
   const syncStatus = useProduction1Store((s) => s.syncStatus)
   const userRole = useProduction1Store((s) => s.userRole)
-  const setUserRole = useProduction1Store((s) => s.setUserRole)
   const authToken = useProduction1Store((s) => s.authToken)
   const currentUser = useProduction1Store((s) => s.currentUser)
   const fetchCurrentUserProfile = useProduction1Store((s) => s.fetchCurrentUserProfile)
   const isDevMode = useProduction1Store((s) => s.isDevMode)
-  const toggleDevMode = useProduction1Store((s) => s.toggleDevMode)
   const processUniversalBarcode = useProduction1Store((s) => s.processUniversalBarcode)
 
   const [isStationSheetOpen, setIsStationSheetOpen] = useState(false)
@@ -87,34 +84,19 @@ export default function App() {
     return () => observer.disconnect()
   }, [])
 
-  // Akses Dev Mode via Tekan Lama (600ms) pada Logo
-  const longPressTimerRef = useRef(null)
-  const handleLogoPressStart = () => {
-    if (import.meta.env.PROD) return
-    longPressTimerRef.current = setTimeout(() => {
-      toggleDevMode()
-    }, 600)
-  }
-  const handleLogoPressEnd = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current)
-      longPressTimerRef.current = null
-    }
-  }
-
-  const isGlobalSupervisor =
-    !currentUser?.is_superadmin && (
-      canAccess('plan:update', currentUser) ||
-      canAccess('plan:view', currentUser) ||
-      canAccess('ppic_recap:view', currentUser)
-    )
-
-  const canSwitchAll = Boolean(isGlobalSupervisor)
+  const canSwitchAll = Boolean(
+    !currentUser?.is_superadmin && hasCrossStageAccess(currentUser)
+  )
 
   const isSuper = Boolean(currentUser?.is_superadmin)
   const isCurrentlyAdmin = isAdminActive || (isSuper && !isProfileActive)
   const isFullPageForm = (isCurrentlyAdmin && Boolean(adminForm)) || Boolean(editingProduct)
-  const isPOSPage = activeProductionStage === 'PROD_2' && activeProd2Tab === 'POS' && !isProfileActive && !isCurrentlyAdmin && !editingProduct
+  const isPOSPage =
+    activeProductionStage === 'PROD_2' &&
+    ['POS', 'POS_QUEUE', 'POS_RECAP'].includes(activeProd2Tab) &&
+    !isProfileActive &&
+    !isCurrentlyAdmin &&
+    !editingProduct
 
   const allowedP1Stations = P1_STATION_CHIPS.filter((st) => canAccess(st.permission, currentUser))
   const isP1StationPage = activeProductionStage === 'PROD_1' && ['MEAT', 'SEASONING', 'WRAPPER', 'SAUCE'].includes(activeStation)
@@ -199,7 +181,7 @@ export default function App() {
       <TopProgressBar />
 
       {/* Sentinel Elemen di Paling Atas untuk Deteksi Scroll Bebas Lag */}
-      <div ref={sentinelRef} className="h-px w-full absolute top-0 pointer-events-none -z-10" />
+      <div ref={sentinelRef} className="h-px inset-x-0 absolute top-0 pointer-events-none -z-10" />
 
       {/* Blok Sticky Terpadu: Header + Barcode Scanner Bar (Disembunyikan di Halaman Form Penuh) */}
       {!isFullPageForm && (
@@ -214,15 +196,7 @@ export default function App() {
         <header className="px-3.5 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] flex items-center justify-between shrink-0">
           {/* Kiri: Logo Perusahaan (tanpa background) + Chip Stage (P1 / P2) + Chip Stasiun */}
           <div className="flex items-center gap-1.5 min-w-0">
-            <div
-              onTouchStart={handleLogoPressStart}
-              onTouchEnd={handleLogoPressEnd}
-              onMouseDown={handleLogoPressStart}
-              onMouseUp={handleLogoPressEnd}
-              onMouseLeave={handleLogoPressEnd}
-              className="shrink-0 cursor-default select-none py-0.5"
-              title={import.meta.env.DEV ? 'Tekan lama untuk toggle Dev Mode' : undefined}
-            >
+            <div className="shrink-0 select-none py-0.5">
               <img
                 src={logoAdmin}
                 alt="MDI Dimsum MES"
@@ -302,24 +276,6 @@ export default function App() {
             </motion.button>
           )}
         </header>
-
-        {/* Dev Mode Drawer Ribbon (Hanya di Lingkungan Pengembangan) */}
-        {import.meta.env.DEV && isDevMode && <DevModeRibbon />}
-
-        {/* Switcher Peran: Pegawai vs PIC (Hanya saat Dev Mode Aktif) */}
-        {import.meta.env.DEV && isDevMode && (
-          <div className="bg-[#F5F1EB] border-b border-[#EDE8DF] px-3.5 py-1.5 shrink-0">
-            <SegmentedControl
-              size="sm"
-              value={userRole === 'STAKEHOLDER' || userRole === 'PIC' ? 'PIC' : 'OPERATOR'}
-              onChange={(val) => setUserRole(val === 'PIC' ? 'STAKEHOLDER' : 'OPERATOR')}
-              options={[
-                { value: 'OPERATOR', label: 'Pegawai' },
-                { value: 'PIC', label: 'PIC' }
-              ]}
-            />
-          </div>
-        )}
       </div>
       )}
 
@@ -368,11 +324,20 @@ export default function App() {
                   <ForbiddenView pageName="Produksi 2: Stok Produk Jadi" />
                 )
               )}
-              {activeProd2Tab === 'POS' && (
+              {(activeProd2Tab === 'POS' || activeProd2Tab === 'POS_QUEUE' || activeProd2Tab === 'POS_RECAP') && (
                 canAccess('pos:view', currentUser, isDevMode) ? (
                   <POSView />
                 ) : (
                   <ForbiddenView pageName="Kasir & POS" />
+                )
+              )}
+              {activeProd2Tab === 'POS_MANAGE' && (
+                canAccess('freezer_sales:edit_price', currentUser, isDevMode) ||
+                canAccess('freezer_sales:update', currentUser, isDevMode) ||
+                canAccess('promotions:view', currentUser, isDevMode) ? (
+                  <POSStoreManageView />
+                ) : (
+                  <ForbiddenView pageName="Kelola Toko POS" />
                 )
               )}
               {activeProd2Tab === 'LOGS' && (

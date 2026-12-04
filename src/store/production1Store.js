@@ -2,6 +2,34 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { playSuccessBeep, playErrorBeep } from '../utils/soundFx.js'
 import { apiFetch, apiGet, apiPut, apiDelete, apiUpload, setApiAuthToken } from '../utils/api.js'
+import { canAccess, hasCrossStageAccess } from '../utils/rbac.js'
+
+const P1_STAGE_TABS = [
+  ['PLAN', 'plan:view'],
+  ['SUMMARY', 'ppic_recap:view'],
+  ['SUPPLIER', 'inbound:view'],
+  ['MEAT', 'meat:view'],
+  ['SEASONING', 'seasoning:view'],
+  ['WRAPPER', 'wrapper:view'],
+  ['SAUCE', 'sauce:view'],
+  ['LOGS', 'logs:view']
+]
+
+const P2_STAGE_TABS = [
+  ['INBOUND', 'prod2_assembly:view'],
+  ['ASSEMBLY', 'prod2_assembly:view'],
+  ['FREEZER', 'prod2_packing:view'],
+  ['PRODUCTS', 'freezer_sales:view'],
+  ['POS', 'pos:view'],
+  ['LOGS', 'logs:view']
+]
+
+function resolveStageTab(currentTab, candidates, user, fallback) {
+  const currentEntry = candidates.find(([tab]) => tab === currentTab)
+  if (currentEntry && canAccess(currentEntry[1], user)) return currentTab
+  const firstAllowed = candidates.find(([, perm]) => canAccess(perm, user))
+  return firstAllowed ? firstAllowed[0] : fallback
+}
 
 let autoSyncInterval = null
 let lastTransitBumbuCount = 0
@@ -221,6 +249,9 @@ export const useProduction1Store = create(
       // 5. STATE SAOS DIMSUM (Reguler 50 Pouch / Mini 200 Plastik per Bal)
       sauceLots: [],
 
+      // 5a. STATE BAHAN KEMASAN & PENUNJANG PRODUKSI 2 (OUT-KM / Bahan Cetak & Packing)
+      packagingRawLots: [],
+
       // 5b. STATE PRODUK JADI (Dimsum Mika 50 Pcs / Dimsum Vakum 25 Pcs)
       finishedGoodsLots: [],
 
@@ -286,42 +317,36 @@ export const useProduction1Store = create(
       packingSubLine: typeof window !== 'undefined' ? (localStorage.getItem('mdi_packing_line') || 'MIKA') : 'MIKA', // 'MIKA' | 'VAKUM'
       dispatchScanMode: 'DISTRIBUTION', // 'DISTRIBUTION' (Kirim Langsung) | 'FREEZER' (Simpan Freezer)
 
-      isSupervisorUser: () => {
-        const s = get()
-        const user = s.currentUser
-        if (!user) return false
-        if (user.is_superadmin) return true
-        const perms = user.permissions || []
-        return perms.includes('plan:update') || perms.includes('ppic_recap:view')
-      },
+      isSupervisorUser: () => hasCrossStageAccess(get().currentUser),
 
       isPpicUser: () => {
-        const s = get()
-        const user = s.currentUser
+        const user = get().currentUser
         if (!user) return false
         if (user.is_superadmin) return true
-        const perms = user.permissions || []
-        return (
-          perms.includes('plan:update') ||
-          perms.includes('plan:view') ||
-          perms.includes('ppic_recap:view')
-        )
+        return canAccess('plan:update', user) || canAccess('ppic_recap:notes', user)
       },
 
       // Setters dengan proteksi wewenang divisi
       setProductionStage: (stage) => {
         if (get().currentUser?.is_superadmin) return
         if (!get().isSupervisorUser()) return
-        set({ activeProductionStage: stage, isProfileActive: false, isAdminActive: false })
+        set((s) => ({
+          activeProductionStage: stage,
+          activeStation: stage === 'PROD_1'
+            ? resolveStageTab(s.activeStation, P1_STAGE_TABS, s.currentUser, 'PLAN')
+            : s.activeStation,
+          activeProd2Tab: stage === 'PROD_2'
+            ? resolveStageTab(s.activeProd2Tab, P2_STAGE_TABS, s.currentUser, 'INBOUND')
+            : s.activeProd2Tab,
+          isProfileActive: false,
+          isAdminActive: false
+        }))
       },
       toggleProductionStage: () => {
         if (get().currentUser?.is_superadmin) return
         if (!get().isSupervisorUser()) return
-        set((s) => ({
-          activeProductionStage: s.activeProductionStage === 'PROD_1' ? 'PROD_2' : 'PROD_1',
-          isProfileActive: false,
-          isAdminActive: false
-        }))
+        const nextStage = get().activeProductionStage === 'PROD_1' ? 'PROD_2' : 'PROD_1'
+        get().setProductionStage(nextStage)
       },
       setProd2Tab: (tab) => {
         if (get().currentUser?.is_superadmin) return
@@ -573,7 +598,8 @@ export const useProduction1Store = create(
               let expectedTab = user.default_prod2_tab || 'INBOUND'
               if (expectedTab === 'PACKING') expectedTab = 'FREEZER'
               if (expectedTab === 'SALES') expectedTab = 'PRODUCTS'
-              if (targetProd2Tab !== 'LOGS' && targetProd2Tab !== 'POS' && targetProd2Tab !== 'PRODUCTS') {
+              const allowedStandaloneProd2 = ['LOGS', 'POS', 'POS_QUEUE', 'POS_RECAP', 'POS_MANAGE', 'PRODUCTS']
+              if (!allowedStandaloneProd2.includes(targetProd2Tab)) {
                 targetProd2Tab = expectedTab
               }
             }
@@ -3183,13 +3209,18 @@ export const useProduction1Store = create(
             if (Array.isArray(dbLots)) {
               const state = get()
               const bumbuLots = dbLots
-                .filter(
-                  (l) =>
+                .filter((l) => {
+                  const isOut = Boolean(l.lot_qr_code && l.lot_qr_code.startsWith('OUT-'))
+                  if (isOut && (l.current_status?.includes('MEAT') || l.current_station === 'MEAT_STATION')) {
+                    return false
+                  }
+                  return (
                     l.lot_type === 'BUMBU' ||
                     (l.lot_qr_code && l.lot_qr_code.startsWith('OUT-BM-')) ||
                     (l.current_status && l.current_status.includes('SEASONING')) ||
                     l.current_station === 'SEASONING_STATION'
-                )
+                  )
+                })
                 .map((l) => {
                   const parts = l.lot_qr_code.split('-')
                   const idx = parseInt(parts[parts.length - 1] || '1', 10)
@@ -3321,8 +3352,21 @@ export const useProduction1Store = create(
                 })
 
               const sauceLots = dbLots
-                .filter((l) => l.lot_type === 'SAOS' || l.lot_type?.startsWith('SAOS'))
+                .filter((l) => {
+                  const isOut = Boolean(l.lot_qr_code && l.lot_qr_code.startsWith('OUT-'))
+                  if (isOut && (l.current_status?.includes('FINISHING') || l.current_status?.includes('ASSEMBLY'))) {
+                    return false
+                  }
+                  return (
+                    l.lot_type === 'SAOS' ||
+                    l.lot_type?.startsWith('SAOS') ||
+                    (l.lot_qr_code && l.lot_qr_code.startsWith('OUT-SA-')) ||
+                    (l.current_status && l.current_status.includes('SAUCE')) ||
+                    l.current_station === 'SAUCE_STATION'
+                  )
+                })
                 .map((l) => {
+                  const isOutLot = Boolean(l.lot_qr_code && l.lot_qr_code.startsWith('OUT-'))
                   const existing = state.sauceLots.find((s) => s.lotCode === l.lot_qr_code)
                   let cleanType = existing?.type || 'REGULER'
                   if (l.lot_type === 'SAOS_VAKUM' || l.lot_type === 'SAOS_MINI') cleanType = 'MINI'
@@ -3330,13 +3374,50 @@ export const useProduction1Store = create(
                   const isMini = cleanType === 'MINI'
                   const typeName = existing?.typeName || (isMini ? 'Saos Vakum' : 'Saos Mika')
                   const itemsPerBal = isMini ? 200 : 50
+                  const rawQty = Number(l.quantity) || 1
 
                   return {
                     lotCode: l.lot_qr_code,
+                    itemName: l.item_name || (isOutLot ? 'Bahan Baku Saos' : typeName),
+                    isRawMaterial: isOutLot,
                     type: cleanType,
-                    typeName: typeName,
-                    balQty: Number(l.quantity) || 1,
+                    typeName: isOutLot ? (l.item_name || 'Bahan Baku Saos') : typeName,
+                    balQty: rawQty,
+                    quantity: rawQty,
+                    initialQuantity: rawQty,
+                    unit: l.unit || (isOutLot ? 'KG' : 'BAL'),
                     itemsPerBal: itemsPerBal,
+                    status: l.current_status,
+                    stationId: l.current_station,
+                    createdDate: formatBackendLotDate(l.lot_qr_code, l.created_at),
+                    createdAtIso: l.created_at || '',
+                    createdAt: l.created_at
+                      ? new Date(l.created_at.endsWith('Z') ? l.created_at : l.created_at + 'Z').toLocaleTimeString('id-ID', { hour12: false })
+                      : '--:--:--'
+                  }
+                })
+
+              const packagingRawLots = dbLots
+                .filter(
+                  (l) =>
+                    l.lot_qr_code &&
+                    l.lot_qr_code.startsWith('OUT-') &&
+                    (l.lot_type === 'KEMASAN' ||
+                      l.lot_qr_code.startsWith('OUT-KM-') ||
+                      (l.current_status && (l.current_status.includes('FINISHING') || l.current_status.includes('ASSEMBLY'))) ||
+                      l.current_station === 'FINISHING_STATION' ||
+                      l.current_station === 'ASSEMBLY_STATION')
+                )
+                .map((l) => {
+                  const qty = Number(l.quantity) || 0
+                  return {
+                    lotCode: l.lot_qr_code,
+                    itemName: l.item_name || 'Bahan Kemasan / Penunjang',
+                    lotType: l.lot_type || 'KEMASAN',
+                    isRawMaterial: true,
+                    quantity: qty,
+                    initialQuantity: qty,
+                    unit: l.unit || 'PACK',
                     status: l.current_status,
                     stationId: l.current_station,
                     createdDate: formatBackendLotDate(l.lot_qr_code, l.created_at),
@@ -3400,6 +3481,7 @@ export const useProduction1Store = create(
                 doughLots: doughLots,
                 wrapperLots: wrapperLots,
                 sauceLots: sauceLots,
+                packagingRawLots: packagingRawLots,
                 finishedGoodsLots: fgLots,
                 trayLots: trayLots,
                 selectedMeatCodes: cleanSelectedMeat,

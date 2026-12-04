@@ -6,7 +6,7 @@ import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { exportPpicRecapExcel } from '../utils/excelExport'
 import { SummaryCardSkeleton, DivisionCardSkeleton } from './ui/Skeleton'
-import { SquarePen, Lock, ChevronRight, RefreshCw, Info, Download } from 'lucide-react'
+import { SquarePen, Lock, ChevronRight, RefreshCw, Info, FileSpreadsheet } from 'lucide-react'
 import { canAccess } from '../utils/rbac'
 import { apiGet } from '../utils/api'
 
@@ -254,11 +254,11 @@ export default function PpicDailySummaryView() {
   const rawMaterialUsage = useMemo(() => dailyRecapData?.raw_material_usage || {
     total_records: 0,
     records: [],
-    by_division: { BUMBU: [], KULIT: [], DAGING: [] },
+    by_division: { DAGING: [], BUMBU: [], KULIT: [], SAOS: [], CETAK: [], PACKING: [] },
     summary_by_item: []
   }, [dailyRecapData?.raw_material_usage])
 
-  const [rawMaterialTab, setRawMaterialTab] = useState('ALL') // 'ALL' | 'BUMBU' | 'KULIT' | 'DAGING'
+  const [rawMaterialTab, setRawMaterialTab] = useState('ALL')
   const filteredMaterialRecords = useMemo(() => {
     const list = rawMaterialUsage.records || []
     if (rawMaterialTab === 'ALL') return list
@@ -266,14 +266,14 @@ export default function PpicDailySummaryView() {
   }, [rawMaterialUsage.records, rawMaterialTab])
 
   const divisionFilterTabs = useMemo(() => {
-    const bumbuCount = rawMaterialUsage.by_division?.BUMBU?.length || 0
-    const kulitCount = rawMaterialUsage.by_division?.KULIT?.length || 0
-    const dagingCount = rawMaterialUsage.by_division?.DAGING?.length || 0
-
+    const byDiv = rawMaterialUsage.by_division || {}
     const tabs = [{ id: 'ALL', label: 'Semua' }]
-    if (bumbuCount > 0) tabs.push({ id: 'BUMBU', label: 'Bumbu' })
-    if (kulitCount > 0) tabs.push({ id: 'KULIT', label: 'Kulit' })
-    if (dagingCount > 0) tabs.push({ id: 'DAGING', label: 'Giling & Mix' })
+    if ((byDiv.DAGING?.length || 0) > 0) tabs.push({ id: 'DAGING', label: 'Giling & Mix' })
+    if ((byDiv.BUMBU?.length || 0) > 0) tabs.push({ id: 'BUMBU', label: 'Bumbu' })
+    if ((byDiv.KULIT?.length || 0) > 0) tabs.push({ id: 'KULIT', label: 'Kulit' })
+    if ((byDiv.SAOS?.length || 0) > 0) tabs.push({ id: 'SAOS', label: 'Saos' })
+    if ((byDiv.CETAK?.length || 0) > 0) tabs.push({ id: 'CETAK', label: 'Meja Cetak' })
+    if ((byDiv.PACKING?.length || 0) > 0) tabs.push({ id: 'PACKING', label: 'Meja Packing' })
 
     return tabs
   }, [rawMaterialUsage])
@@ -610,12 +610,16 @@ export default function PpicDailySummaryView() {
               onClick={handleExportExcel}
               aria-label="Unduh Excel"
               title="Unduh Excel"
-              className="h-9 px-2.5 sm:px-3.5 bg-white hover:bg-bg-cream active:bg-bg-cream-dark border border-brand-blue-dark text-brand-blue-dark text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-1 sm:gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue-dark shadow-2xs"
+              className="h-9 px-3 sm:px-3.5 bg-[#2F7D5B] hover:bg-[#256348] active:bg-[#1E523B] border border-[#2F7D5B] text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F7D5B] shadow-xs"
             >
-              <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span>Unduh Excel</span>
             </button>
           </div>
+
+          {activeSegment === 'bahan' && (
+            <hr className="border-0 border-t border-[#DCD4C8] my-1" />
+          )}
 
           {/* Area Konten Panel Sesuai Switch (Transisi Fade 150ms) */}
           <div className="transition-opacity duration-150 ease-out">
