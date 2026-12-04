@@ -613,91 +613,78 @@ export default function Production2View() {
   ]
 
   return (
-    <div className="space-y-3.5 pb-24">
+    <div className="space-y-4 pb-4 md:pb-0">
       {/* ===================================================================== */}
       {/* SUBVIEW 1: TERIMA BAHAN (INBOUND) */}
       {/* ===================================================================== */}
       {activeProd2Tab === 'INBOUND' && (
-        <div className="space-y-3.5">
-          {/* Ringkasan Transit Masuk dengan Tint Stasiun (Adonan & Kulit untuk Cetak) */}
-          <div className="grid grid-cols-2 gap-2">
-            <Card className="border-[#D1E4EF] bg-[#EEF5F9] shadow-2xs">
-              <CardContent className="p-3 text-center space-y-0.5">
-                <span className="text-[11px] text-[#4685ac] font-semibold block">Adonan</span>
-                <span className="text-lg font-bold tabular-nums text-[#2C3E50] block">
-                  {transitDough.length} <span className="text-xs font-normal text-[#6B7B8D]">gilingan</span>
+        <div className="space-y-4">
+          {/* Header Workspace Produksi 2: Ringkasan + Filter + Tombol Scan Kompak */}
+          <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2 bg-[#FAF8F4] border border-[#EDE8DF] rounded-xl px-3.5 py-2">
+                <span className="text-xs text-[#556575]">Adonan transit</span>
+                <span className="text-sm font-semibold tabular-nums text-[#2C3E50]">
+                  {transitDough.length} gil
                 </span>
-              </CardContent>
-            </Card>
-
-            <Card className="border-[#D1E4EF] bg-[#EEF5F9] shadow-2xs">
-              <CardContent className="p-3 text-center space-y-0.5">
-                <span className="text-[11px] text-[#3A6B80] font-semibold block">Kulit</span>
-                <span className="text-lg font-bold tabular-nums text-[#2C3E50] block">
-                  {transitWrapper.length} <span className="text-xs font-normal text-[#6B7B8D]">bal</span>
+              </div>
+              <div className="flex items-center gap-2 bg-[#FAF8F4] border border-[#EDE8DF] rounded-xl px-3.5 py-2">
+                <span className="text-xs text-[#556575]">Kulit transit</span>
+                <span className="text-sm font-semibold tabular-nums text-[#2C3E50]">
+                  {transitWrapper.length} bal
                 </span>
-              </CardContent>
-            </Card>
-          </div>
+              </div>
 
-          {/* Tombol Utama Scan In Bahan Masuk Bergaya Halaman Giling */}
-          <button
-            type="button"
-            onClick={() => {
-              startScanSession('ASSEMBLY_STATION', 'SCAN_IN')
-              openCameraScanner({
-                mode: 'UNIVERSAL',
-                title: 'Scan In Bahan ke Meja Cetak'
-              })
-            }}
-            className="w-full min-h-[104px] sm:min-h-[114px] rounded-3xl p-3 flex flex-col items-center justify-center text-center transition-all duration-150 cursor-pointer active:scale-[0.98] select-none shadow-xs hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2 relative overflow-hidden bg-[#4685ac] hover:bg-[#3d7597] text-white"
-            title="Scan in bahan masuk (Adonan & Kulit)"
-          >
-            {/* Bulat-bulat dekorasi di background */}
-            <div className="absolute -top-7 -right-7 w-28 h-28 rounded-full bg-white/10 pointer-events-none" />
-            <div className="absolute top-1 right-3 w-14 h-14 rounded-full bg-white/5 pointer-events-none" />
-            <div className="absolute -bottom-8 -left-8 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
+              <div className="h-5 w-px bg-[#EDE8DF] hidden sm:block" aria-hidden="true" />
 
-            {/* Kotak Transparan Ikon */}
-            <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-white/20 flex items-center justify-center mb-1.5 border border-white/20 shadow-2xs backdrop-blur-[1px] relative z-10 shrink-0">
-              <ScanInIcon size={26} strokeWidth={2.2} className="text-white" />
+              <div className="flex items-center gap-1.5">
+                {[
+                  { id: 'ALL', label: 'Semua' },
+                  { id: 'DOUGH', label: 'Adonan' },
+                  { id: 'WRAPPER', label: 'Kulit' }
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterType(tab.id)}
+                    className={`h-9 px-3 text-xs rounded-xl border font-semibold transition-colors cursor-pointer ${
+                      filterType === tab.id
+                        ? 'bg-[#4685ac] text-white border-[#4685ac]'
+                        : 'bg-white text-[#2C3E50] border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Label Tebal */}
-            <span className="text-base sm:text-[17px] font-bold text-white tracking-tight leading-tight block relative z-10">
-              Scan in bahan masuk
-            </span>
+            <button
+              type="button"
+              onClick={() => {
+                startScanSession('ASSEMBLY_STATION', 'SCAN_IN')
+                openCameraScanner({
+                  mode: 'UNIVERSAL',
+                  title: 'Scan In Bahan ke Meja Cetak'
+                })
+              }}
+              className="w-full lg:w-auto min-h-[44px] h-11 px-5 rounded-xl flex items-center justify-center gap-2.5 transition-colors cursor-pointer active:scale-[0.98] bg-[#3A6B80] hover:bg-[#2E5566] text-white font-semibold text-xs sm:text-sm shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2"
+              title="Scan in bahan masuk (Adonan & Kulit)"
+            >
+              <ScanInIcon size={18} strokeWidth={1.75} className="text-white shrink-0" />
+              <span>Scan in bahan masuk</span>
+              {allTransitLots.length > 0 && (
+                <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white/95 text-[#2C3E50] tabular-nums">
+                  {allTransitLots.length} menunggu
+                </span>
+              )}
+            </button>
+          </div>
 
-            {/* Pill Keterangan */}
-            <span className="mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white text-[#2C3E50] shadow-2xs tabular-nums block max-w-full truncate leading-tight relative z-10">
-              {allTransitLots.length > 0 ? `${allTransitLots.length} kiriman menunggu` : 'Siap scan'}
-            </span>
-          </button>
-
-          {/* Notifikasi Hasil Scan In */}
           <ScanFeedbackBanner />
 
-          {/* Filter Jenis Bahan */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {[
-              { id: 'ALL', label: 'Semua' },
-              { id: 'DOUGH', label: 'Adonan' },
-              { id: 'WRAPPER', label: 'Kulit' }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterType(tab.id)}
-                className={`px-3.5 py-1.5 text-xs rounded-xl border font-bold transition-all cursor-pointer active:scale-95 ${
-                  filterType === tab.id
-                    ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
-                    : 'bg-white text-[#2C3E50] border-[#EDE8DF] hover:bg-[#EDE8DF]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          {/* Split 2 Kolom Seimbang: Menunggu Terima | Sudah Diterima */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
 
           {/* Daftar Menunggu Terima */}
           <Card className="border-[#EDE8DF] bg-white shadow-2xs">
@@ -1011,6 +998,7 @@ export default function Production2View() {
               )}
             </CardContent>
           </Card>
+          </div>
         </div>
       )}
 
@@ -1018,42 +1006,36 @@ export default function Production2View() {
       {/* SUBVIEW 2: MEJA PACKING & LAPORAN PRODUKSI (FREEZER) */}
       {/* ===================================================================== */}
       {activeProd2Tab === 'FREEZER' && (
-        <div className="space-y-3.5">
+        <div>
           {isPIC ? (
-            <>
-              {/* Target Harian Finished Goods (1 Baris Ringkas) */}
-              <StationTargetBanner type="PROD_2" />
-
-              {/* Tombol Utama Scan Barcode Kemasan Bergaya Halaman Giling */}
-              <button
-                type="button"
-                onClick={() =>
-                  openCameraScanner({
-                    mode: 'UNIVERSAL',
-                    title: 'Scan Barcode Kemasan'
-                  })
-                }
-                className="w-full min-h-[104px] sm:min-h-[114px] rounded-3xl p-3 flex flex-col items-center justify-center text-center transition-all duration-150 cursor-pointer active:scale-[0.98] select-none shadow-xs hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2 relative overflow-hidden bg-[#4685ac] hover:bg-[#3d7597] text-white"
-                title="Scan barcode kemasan"
-              >
-                {/* Bulat-bulat dekorasi di background */}
-                <div className="absolute -top-7 -right-7 w-28 h-28 rounded-full bg-white/10 pointer-events-none" />
-                <div className="absolute top-1 right-3 w-14 h-14 rounded-full bg-white/5 pointer-events-none" />
-                <div className="absolute -bottom-8 -left-8 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
-
-                {/* Kotak Transparan Ikon */}
-                <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-white/20 flex items-center justify-center mb-1.5 border border-white/20 shadow-2xs backdrop-blur-[1px] relative z-10 shrink-0">
-                  <ScanInIcon size={26} strokeWidth={2.2} className="text-white" />
+            <div className="space-y-4">
+              {/* Bar Target Kemas + Tombol Aksi Scan Kemasan Kompak */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                <div className="lg:col-span-8">
+                  <StationTargetBanner type="PROD_2" />
                 </div>
+                <div className="lg:col-span-4 flex flex-col justify-center">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openCameraScanner({
+                        mode: 'UNIVERSAL',
+                        title: 'Scan Barcode Kemasan'
+                      })
+                    }
+                    className="w-full h-full min-h-[56px] rounded-2xl px-5 py-3.5 flex items-center justify-center gap-2.5 transition-colors cursor-pointer active:scale-[0.98] bg-[#3A6B80] hover:bg-[#2E5566] text-white font-semibold text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2"
+                    title="Scan barcode kemasan"
+                  >
+                    <ScanInIcon size={18} strokeWidth={1.75} className="text-white shrink-0" />
+                    <span>Scan in kemasan</span>
+                  </button>
+                </div>
+              </div>
 
-                {/* Label Tebal */}
-                <span className="text-base sm:text-[17px] font-bold text-white tracking-tight leading-tight block relative z-10">
-                  Scan in kemasan
-                </span>
-              </button>
-
-              {/* Banner Feedback Scan */}
               <ScanFeedbackBanner />
+
+              {/* Split 2 Kolom Seimbang: Penerimaan Saos/Bahan | Hasil Bungkus */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
 
               {/* Card Penerimaan Saos dari Dapur ke Meja Packing */}
               <Card className="border-[#EDE8DF] bg-white shadow-2xs">
@@ -1361,67 +1343,62 @@ export default function Production2View() {
                   )}
                 </CardContent>
               </Card>
-            </>
+              </div>
+            </div>
           ) : (
             /* TAMPILAN KHUSUS KARYAWAN PACKING */
-            <div className="space-y-3.5">
-              {/* 2 Card Target Produksi Kemasan (Sama seperti di Halaman Cetak/Rencana) */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <Card className="border-[#EDE8DF] bg-white shadow-2xs">
-                  <CardContent className="p-3 space-y-1">
-                    <span className="text-[11px] font-bold text-[#556575] block">Dimsum Mika</span>
-                    <div className="mt-0.5">
-                      <span className="text-base font-bold tabular-nums text-[#2C3E50]">
-                        {verifiedMikaLots.length}
-                        <span className="text-xs font-normal text-[#556575]"> / {targetMikaPacks} pack</span>
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-3.5">
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <Card className="border-[#EDE8DF] bg-white shadow-2xs">
+                    <CardContent className="p-3.5 space-y-1">
+                      <span className="text-xs font-medium text-[#556575] block">Dimsum Mika</span>
+                      <div className="mt-0.5">
+                        <span className="text-lg font-semibold tabular-nums text-[#2C3E50]">
+                          {verifiedMikaLots.length}
+                          <span className="text-xs font-normal text-[#556575]"> / {targetMikaPacks} pack</span>
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
 
-                <Card className="border-[#EDE8DF] bg-white shadow-2xs">
-                  <CardContent className="p-3 space-y-1">
-                    <span className="text-[11px] font-bold text-[#556575] block">Dimsum Vakum</span>
-                    <div className="mt-0.5">
-                      <span className="text-base font-bold tabular-nums text-[#2C3E50]">
-                        {verifiedVakumLots.length}
-                        <span className="text-xs font-normal text-[#556575]"> / {targetVakumPacks} pack</span>
-                      </span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-
-              {/* Tombol Utama Scan In Kemasan Bergaya Halaman Giling */}
-              <button
-                type="button"
-                onClick={() =>
-                  openCameraScanner({
-                    mode: 'UNIVERSAL',
-                    title: 'Scan QR Kemasan (Verifikasi Masuk)'
-                  })
-                }
-                className="w-full min-h-[104px] sm:min-h-[114px] rounded-3xl p-3 flex flex-col items-center justify-center text-center transition-all duration-150 cursor-pointer active:scale-[0.98] select-none shadow-xs hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2 relative overflow-hidden bg-[#4685ac] hover:bg-[#3d7597] text-white"
-                title="Scan in QR kemasan untuk verifikasi"
-              >
-                {/* Bulat-bulat dekorasi di background */}
-                <div className="absolute -top-7 -right-7 w-28 h-28 rounded-full bg-white/10 pointer-events-none" />
-                <div className="absolute top-1 right-3 w-14 h-14 rounded-full bg-white/5 pointer-events-none" />
-                <div className="absolute -bottom-8 -left-8 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
-
-                {/* Kotak Transparan Ikon */}
-                <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-white/20 flex items-center justify-center mb-1.5 border border-white/20 shadow-2xs backdrop-blur-[1px] relative z-10 shrink-0">
-                  <ScanInIcon size={26} strokeWidth={2.2} className="text-white" />
+                  <Card className="border-[#EDE8DF] bg-white shadow-2xs">
+                    <CardContent className="p-3.5 space-y-1">
+                      <span className="text-xs font-medium text-[#556575] block">Dimsum Vakum</span>
+                      <div className="mt-0.5">
+                        <span className="text-lg font-semibold tabular-nums text-[#2C3E50]">
+                          {verifiedVakumLots.length}
+                          <span className="text-xs font-normal text-[#556575]"> / {targetVakumPacks} pack</span>
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
                 </div>
 
-                {/* Label Tebal */}
-                <span className="text-base sm:text-[17px] font-bold text-white tracking-tight leading-tight block relative z-10">
-                  Scan in kemasan
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openCameraScanner({
+                      mode: 'UNIVERSAL',
+                      title: 'Scan QR Kemasan (Verifikasi Masuk)'
+                    })
+                  }
+                  className="w-full min-h-[88px] sm:min-h-[96px] rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-[background-color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] select-none bg-[#3A6B80] hover:bg-[#2E5566] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2"
+                  title="Scan in QR kemasan untuk verifikasi"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center mb-2 border border-white/15 shrink-0">
+                    <ScanInIcon size={20} strokeWidth={1.75} className="text-white" />
+                  </div>
 
-              {/* Notifikasi Hasil Scan In */}
-              <ScanFeedbackBanner />
+                  <span className="text-sm sm:text-base font-semibold text-white leading-tight block">
+                    Scan in kemasan
+                  </span>
+                </button>
+
+                <ScanFeedbackBanner />
+              </div>
+
+              <div className="lg:col-span-7 space-y-3.5 min-w-0">
 
               {/* Penerimaan Saos & Bahan Kemasan Masuk (Wajib Scan In Kamera - Tanpa Tombol Terima Manual) */}
               {(transitSauce.length > 0 || transitFinishingRaw.length > 0 || readyFinishingRaw.length > 0) && (
@@ -1609,6 +1586,7 @@ export default function Production2View() {
                   </CardContent>
                 </Card>
               )}
+              </div>
             </div>
           )}
         </div>

@@ -16,7 +16,7 @@ export const Button = forwardRef(function Button(
     disabled = false,
     loading = false,
     isSuccess = false,
-    successText = 'Berhasil!',
+    successText = 'Berhasil',
     icon: Icon,
     iconPosition = 'left',
     className = '',
@@ -42,14 +42,14 @@ export const Button = forwardRef(function Button(
     dark:
       'bg-[#2C3E50] text-white hover:bg-[#1E2B37] active:bg-[#151E27] border border-[#2C3E50] disabled:bg-[#EDE8DF] disabled:text-[#6B7B8D]/50',
     gold:
-      'bg-[#C9A23D] text-white hover:bg-[#A8862E] active:bg-[#876B24] border border-[#C9A23D] disabled:bg-[#EDE8DF] disabled:text-[#6B7B8D]/50'
+      'bg-[#8F6A16] text-white hover:bg-[#7A5912] active:bg-[#664A0E] border border-[#8F6A16] disabled:bg-[#EDE8DF] disabled:text-[#6B7B8D]/50'
   }
 
   // Ukuran Ergonomis Sentuhan Jempol (48px dan 56px)
   const sizeStyles = {
     sm: 'h-9 px-3 text-xs gap-1.5 rounded-lg min-w-[36px]',
     md: 'h-12 px-4 text-xs font-semibold gap-2 rounded-xl min-w-[48px]',
-    lg: 'h-14 px-5 text-sm font-bold gap-2.5 rounded-xl min-w-[56px]',
+    lg: 'h-14 px-5 text-sm font-semibold gap-2.5 rounded-xl min-w-[56px]',
     icon: 'w-12 h-12 p-0 flex items-center justify-center rounded-xl shrink-0',
     'icon-sm': 'w-9 h-9 p-0 flex items-center justify-center rounded-lg shrink-0'
   }
@@ -59,7 +59,7 @@ export const Button = forwardRef(function Button(
     : (variantStyles[variant] || variantStyles.primary) + ' '
 
   const baseClasses =
-    'inline-flex items-center justify-center select-none font-medium transition-all duration-150 cursor-pointer ' +
+    'inline-flex items-center justify-center select-none font-medium transition-[background-color,border-color,color,transform] duration-150 ease-out cursor-pointer ' +
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4685ac] focus-visible:ring-offset-2 ' +
     'active:scale-[0.98] disabled:active:scale-100 disabled:cursor-not-allowed ' +
     (fullWidth ? 'w-full ' : '') +

@@ -38,7 +38,7 @@ export default function LoginScreen() {
 
   return (
     <div className="w-full max-w-md mx-auto min-h-screen bg-[var(--canvas)] text-[#2C3E50] flex flex-col justify-center p-4 sm:p-6 font-sans">
-      <Card className="border border-[#EDE8DF] shadow-md rounded-3xl overflow-hidden bg-white">
+      <Card className="border border-[#EDE8DF] shadow-[0_8px_24px_rgba(44,62,80,0.06)] rounded-2xl overflow-hidden bg-white">
         {/* Header Resmi dengan Logo Brand */}
         <div className="pt-8 pb-6 px-6 text-center border-b border-[#EDE8DF] bg-[#F5F1EB]/60">
           <div className="flex justify-center mb-3">
@@ -48,10 +48,10 @@ export default function LoginScreen() {
               className="h-10 w-auto object-contain"
             />
           </div>
-          <h1 className="text-base font-extrabold tracking-tight text-[#2C3E50]">
-            MES Produksi & Traceability
+          <h1 className="text-base font-semibold text-[#2C3E50]">
+            MES Produksi &amp; Traceability
           </h1>
-          <p className="text-xs text-[#6B7B8D] mt-1 font-medium">
+          <p className="text-xs text-[#556575] mt-1 font-medium">
             Masuk dengan kredensial akun terdaftar
           </p>
         </div>
@@ -97,7 +97,7 @@ export default function LoginScreen() {
                 fullWidth
                 loading={loading}
                 disabled={loading}
-                className="min-h-[48px] rounded-xl font-bold text-sm bg-[#4685ac] hover:bg-[#3A6B80] active:bg-[#2E5466] text-white transition-all shadow-sm"
+                className="min-h-[48px] rounded-xl font-semibold text-sm bg-[#4685ac] hover:bg-[#3A6B80] active:bg-[#2E5466] text-white transition-colors"
               >
                 Masuk ke Sistem
               </Button>

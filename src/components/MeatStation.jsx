@@ -368,26 +368,30 @@ export default function MeatStation() {
   }
 
   return (
-    <div className="space-y-3.5 pb-36">
-      {/* 1. Target Harian Stasiun (Ringkas 1 Baris Progres) */}
-      <StationTargetBanner type="MEAT" />
+    <>
+    <div className="pb-24 md:pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Kolom Kiri (Desktop): Progres Stasiun + Tombol Scan In / Out */}
+      <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+        <StationTargetBanner type="MEAT" />
 
-      {/* 2. Tombol Scan In / Scan Out Terpadu (di atas toggle, selalu terlihat di semua tab) */}
-      <ScanActionBar
-        stationId="MEAT_STATION"
-        stationName="Daging & Mixing"
-        targetName="Meja Cetak"
-        scanMode={scanMode}
-        readyCount={readyDough.length}
-        pendingCount={pendingDough.length}
-        inTransitCount={totalRawInTransit}
-        scanInSubtext={
-          totalRawInTransit > 0
-            ? `${totalRawInTransit} kiriman masuk`
-            : (scanMode === '2X' && pendingDough.length > 0 ? `${pendingDough.length} perlu scan in` : null)
-        }
-      />
+        <ScanActionBar
+          stationId="MEAT_STATION"
+          stationName="Daging & Mixing"
+          targetName="Meja Cetak"
+          scanMode={scanMode}
+          readyCount={readyDough.length}
+          pendingCount={pendingDough.length}
+          inTransitCount={totalRawInTransit}
+          scanInSubtext={
+            totalRawInTransit > 0
+              ? `${totalRawInTransit} kiriman masuk`
+              : (scanMode === '2X' && pendingDough.length > 0 ? `${pendingDough.length} perlu scan in` : null)
+          }
+        />
+      </div>
 
+      {/* Kolom Kanan (Desktop): Tab & Daftar Adonan / Bahan Baku */}
+      <div className="lg:col-span-7 space-y-3.5 min-w-0">
       {/* 3. Tombol Filter/Tab: Adonan & Bahan Baku + Unduh Excel */}
       <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
         <div className="flex items-center gap-2">
@@ -399,7 +403,7 @@ export default function MeatStation() {
               key={tab.id}
               type="button"
               onClick={() => setActiveMeatTab(tab.id)}
-              className={`px-4 py-2 text-xs rounded-xl border font-bold transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 ${
+              className={`px-4 py-2 text-xs rounded-xl border font-semibold transition-colors cursor-pointer active:scale-[0.98] flex items-center gap-1.5 ${
                 activeMeatTab === tab.id
                   ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
                   : 'bg-white text-[#2C3E50] border-[#EDE8DF] hover:bg-[#EDE8DF]'
@@ -408,8 +412,8 @@ export default function MeatStation() {
               <span>{tab.label}</span>
               {tab.badgeCount > 0 && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
-                    activeMeatTab === tab.id ? 'bg-white text-[#4685ac]' : 'bg-[#d4a340] text-white'
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold tabular-nums ${
+                    activeMeatTab === tab.id ? 'bg-white text-[#3A6B80]' : 'bg-[#8F6A16] text-white'
                   }`}
                 >
                   {tab.badgeCount}
@@ -473,7 +477,7 @@ export default function MeatStation() {
                           title: `Scan In ${m.lotCode}`
                         })
                       }
-                      className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
+                      className="h-8 px-3 rounded-xl bg-[#8F6A16] hover:bg-[#7A5912] active:bg-[#664A0E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] shrink-0"
                       title={`Scan in lot ${m.lotCode}`}
                     >
                       <ScanIcon className="w-3.5 h-3.5 text-white stroke-[2.2]" />
@@ -754,7 +758,7 @@ export default function MeatStation() {
                               title: `Scan In ${b.lotCode}`
                             })
                           }
-                          className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
+                          className="h-8 px-3 rounded-xl bg-[#8F6A16] hover:bg-[#7A5912] active:bg-[#664A0E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] shrink-0"
                           title={`Scan in karung ${b.lotCode}`}
                         >
                           <ScanIcon className="w-3.5 h-3.5 text-white stroke-[2.2]" />
@@ -784,7 +788,7 @@ export default function MeatStation() {
                       <button
                         type="button"
                         onClick={() => handleScanInMaterial(m.lotCode)}
-                        className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
+                        className="h-8 px-3 rounded-xl bg-[#8F6A16] hover:bg-[#7A5912] active:bg-[#664A0E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] shrink-0"
                         title={`Scan kamera untuk terima ${m.lotCode}`}
                       >
                         <ScanIcon className="w-3.5 h-3.5 text-white stroke-[2.2]" />
@@ -900,6 +904,8 @@ export default function MeatStation() {
           </Card>
         </div>
       )}
+      </div>
+    </div>
 
       {/* 5. Modal Pemakaian Bahan Baku (3-Metrik: Tersedia, Digunakan, Sisa) */}
       <Modal
@@ -1090,6 +1096,6 @@ export default function MeatStation() {
         onAction={isPIC ? handleVoidSelectedLots : undefined}
         onPrint={() => openBatchPrintModal(doughSelect.selectedLots, 'ADONAN GILINGAN SIAP CETAK')}
       />
-    </div>
+    </>
   )
 }

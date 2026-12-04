@@ -19,14 +19,17 @@ import AdminView from './components/admin/AdminView'
 import ProductEditPage from './components/ProductEditPage'
 import POSView from './components/pos/POSView'
 import POSStoreManageView from './components/pos/POSStoreManageView'
+import POSWebsiteNotificationBell from './components/pos/POSWebsiteNotificationBell'
 import ForbiddenView from './components/ForbiddenView'
 import LoginScreen from './components/LoginScreen'
 import BottomNav from './components/navigation/BottomNav'
+import CMSSidebar from './components/navigation/CMSSidebar'
+import { useNavigationTabs } from './components/navigation/useNavigationTabs'
 import StationSheet from './components/navigation/StationSheet'
 import { MixerIcon, BagIcon, WrapperIcon, SauceIcon } from './components/Icons'
 import { Avatar } from './components/ui/Avatar'
 import { useHashNavigation } from './utils/useHashNavigation'
-import { canAccess, hasCrossStageAccess } from './utils/rbac'
+import { canAccess } from './utils/rbac'
 import { ArrowLeftRight, ChevronDown } from 'lucide-react'
 import { motion } from 'motion/react'
 import logoAdmin from './assets/logo_admin.png'
@@ -84,19 +87,20 @@ export default function App() {
     return () => observer.disconnect()
   }, [])
 
-  const canSwitchAll = Boolean(
-    !currentUser?.is_superadmin && hasCrossStageAccess(currentUser)
-  )
+  const {
+    isSuper,
+    isCurrentlyAdmin,
+    canSwitchAll,
+    activeLabel
+  } = useNavigationTabs()
 
-  const isSuper = Boolean(currentUser?.is_superadmin)
-  const isCurrentlyAdmin = isAdminActive || (isSuper && !isProfileActive)
   const isFullPageForm = (isCurrentlyAdmin && Boolean(adminForm)) || Boolean(editingProduct)
-  const isPOSPage =
-    activeProductionStage === 'PROD_2' &&
-    ['POS', 'POS_QUEUE', 'POS_RECAP'].includes(activeProd2Tab) &&
-    !isProfileActive &&
+  const showPosWebsiteNotif =
+    !isSuper &&
     !isCurrentlyAdmin &&
-    !editingProduct
+    !isFullPageForm &&
+    activeProductionStage === 'PROD_2' &&
+    canAccess('pos:view', currentUser, isDevMode)
 
   const allowedP1Stations = P1_STATION_CHIPS.filter((st) => canAccess(st.permission, currentUser))
   const isP1StationPage = activeProductionStage === 'PROD_1' && ['MEAT', 'SEASONING', 'WRAPPER', 'SAUCE'].includes(activeStation)
@@ -172,122 +176,167 @@ export default function App() {
   }
 
   return (
-    <div className={`w-full ${
-      isPOSPage ? 'max-w-7xl px-2 sm:px-6' : 'max-w-md md:max-w-xl lg:max-w-2xl'
-    } mx-auto min-h-screen min-h-[100dvh] bg-[var(--canvas)] text-[#2C3E50] flex flex-col font-sans relative shadow-2xs ${
-      isFullPageForm ? 'pb-0' : 'pb-24 sm:pb-28'
+    <div className={`w-full min-h-screen min-h-[100dvh] bg-[var(--canvas)] text-[#2C3E50] flex flex-col md:flex-row font-sans relative ${
+      isFullPageForm ? 'pb-0' : 'pb-24 md:pb-0'
     }`}>
       {/* Global Top Progress Bar (YouTube/GitHub Style) */}
       <TopProgressBar />
 
-      {/* Sentinel Elemen di Paling Atas untuk Deteksi Scroll Bebas Lag */}
-      <div ref={sentinelRef} className="h-px inset-x-0 absolute top-0 pointer-events-none -z-10" />
+      {/* Sidebar Navigasi CMS (Tablet & Desktop md+) */}
+      {!isFullPageForm && <CMSSidebar />}
 
-      {/* Blok Sticky Terpadu: Header + Barcode Scanner Bar (Disembunyikan di Halaman Form Penuh) */}
-      {!isFullPageForm && (
-        <div
-          className={`sticky top-0 z-30 transition-[background-color,border-color,box-shadow] duration-200 ease-out motion-reduce:transition-none ${
-            isScrolled
-              ? 'bg-white border-b border-[#EDE8DF] shadow-2xs'
-              : 'bg-[#F5F1EB] border-b border-transparent shadow-none'
-          }`}
-        >
-          {/* Header Ramping & Bersih Dapur Dimsum */}
-        <header className="px-3.5 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] flex items-center justify-between shrink-0">
-          {/* Kiri: Logo Perusahaan (tanpa background) + Chip Stage (P1 / P2) + Chip Stasiun */}
-          <div className="flex items-center gap-1.5 min-w-0">
-            <div className="shrink-0 select-none py-0.5">
-              <img
-                src={logoAdmin}
-                alt="MDI Dimsum MES"
-                width={145}
-                height={28}
-                className="h-7 w-auto object-contain select-none pointer-events-none drop-shadow-md max-w-[100px] sm:max-w-[145px]"
-              />
-            </div>
+      {/* Area Konten Utama */}
+      <div className="flex-1 min-w-0 flex flex-col relative">
+        {/* Sentinel Elemen di Paling Atas untuk Deteksi Scroll Bebas Lag */}
+        <div ref={sentinelRef} className="h-px inset-x-0 absolute top-0 pointer-events-none -z-10" />
 
-            {/* Chip Ganti Tahap Produksi (P1 / P2) - Hanya untuk PIC/Stakeholder (Bukan Super Admin) */}
-            {canSwitchAll && !currentUser?.is_superadmin && (
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.94 }}
-                whileHover={{ scale: 1.02 }}
-                onClick={toggleProductionStage}
-                className="min-h-[44px] min-w-[44px] text-xs font-bold font-heading text-[#3A6B80] bg-[#EEF5F9] hover:bg-[#D1E4EF] active:bg-[#BCE3CF] border border-[#6A9DB3]/40 px-2 py-1.5 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition-all shadow-2xs shrink-0 focus-visible:outline-none"
-                title="Ganti Tahap Produksi"
-                aria-label="Ganti Tahap Produksi P1 atau P2"
-              >
-                <ArrowLeftRight className="w-3 h-3 stroke-[2.5]" />
-                <span>{activeProductionStage === 'PROD_1' ? 'P1' : 'P2'}</span>
-              </motion.button>
-            )}
+        {/* Blok Sticky Header (Disembunyikan di Halaman Form Penuh) */}
+        {!isFullPageForm && (
+          <div
+            className={`sticky top-0 z-30 transition-[background-color,border-color,box-shadow] duration-200 ease-out motion-reduce:transition-none ${
+              isScrolled
+                ? 'bg-white border-b border-[#EDE8DF] shadow-2xs'
+                : 'bg-[#F5F1EB] md:bg-white border-b border-transparent md:border-[#EDE8DF] shadow-none'
+            }`}
+          >
+            {/* Header Ramping & Bersih Dapur Dimsum */}
+            <header className="px-4 sm:px-6 min-h-[56px] md:h-16 py-2 md:py-0 pt-[max(0.5rem,env(safe-area-inset-top))] md:pt-0 flex items-center justify-between gap-3 shrink-0">
+              {/* Mobile kiri (< md): Logo + Chip Stage (P1/P2) + Chip Stasiun */}
+              <div className="flex md:hidden items-center gap-1.5 min-w-0">
+                <div className="shrink-0 select-none py-0.5">
+                  <img
+                    src={logoAdmin}
+                    alt="MDI Dimsum MES"
+                    width={145}
+                    height={28}
+                    className="h-7 w-auto object-contain select-none pointer-events-none drop-shadow-md max-w-[100px] sm:max-w-[145px]"
+                  />
+                </div>
 
-            {/* Chip Pindah Stasiun (Hanya jika pengguna punya izin > 1 stasiun dan sedang di stasiun P1) */}
-            {showStationChip && (
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.94 }}
-                onClick={() => setIsStationSheetOpen(true)}
-                className="min-h-[44px] text-xs font-bold font-heading text-[#3A6B80] bg-[#EEF5F9] hover:bg-[#D1E4EF] active:bg-[#BCE3CF] border border-[#6A9DB3]/40 px-2.5 py-1 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition-all shadow-2xs shrink-0 focus-visible:outline-none"
-                title="Pindah Stasiun Kerja"
-                aria-label="Pilih Stasiun Kerja"
-              >
-                <span className="truncate max-w-[85px] sm:max-w-none">
-                  {currentStationObj?.label || 'Stasiun'}
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
-              </motion.button>
-            )}
-          </div>
+                {/* Chip Ganti Tahap Produksi (P1 / P2) - Hanya untuk PIC/Stakeholder (Bukan Super Admin) */}
+                {canSwitchAll && !currentUser?.is_superadmin && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.94 }}
+                    whileHover={{ scale: 1.02 }}
+                    onClick={toggleProductionStage}
+                    className="min-h-[44px] min-w-[44px] text-xs font-bold font-heading text-[#3A6B80] bg-[#EEF5F9] hover:bg-[#D1E4EF] active:bg-[#BCE3CF] border border-[#6A9DB3]/40 px-2 py-1.5 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition-all shadow-2xs shrink-0 focus-visible:outline-2 focus-visible:outline-[#3A6B80]"
+                    title="Ganti Tahap Produksi"
+                    aria-label="Ganti Tahap Produksi P1 atau P2"
+                  >
+                    <ArrowLeftRight className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
+                    <span>{activeProductionStage === 'PROD_1' ? 'P1' : 'P2'}</span>
+                  </motion.button>
+                )}
 
-          {/* Kanan: Klaster Pengguna + Status Titik Koneksi (Disembunyikan di rute Profile) - Touch Target min 44x44px */}
-          {!isProfileActive && (
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.96 }}
-              onClick={openProfile}
-              className="min-h-[44px] flex items-center gap-2 text-right transition-opacity cursor-pointer min-w-0 shrink-0 p-1 focus-visible:outline-none"
-              title="Buka Profil Pengguna"
-              aria-label="Profil Pengguna"
-            >
-              <div className="flex flex-col items-end min-w-0 max-w-[120px] sm:max-w-[150px]">
-                <span className="text-[13px] font-semibold text-[#2C3E50] leading-tight truncate w-full">
-                  {currentUser?.is_superadmin ? 'Admin' : (currentUser?.full_name?.split(' ')[0] || operatorName || operatorId || 'Operator')}
-                </span>
-                <span className="text-[11px] text-[#556575] leading-tight truncate w-full">
-                  {currentUser?.is_superadmin
-                    ? 'Super Admin'
-                    : (typeof currentUser?.roles?.[0] === 'string'
-                        ? currentUser.roles[0]
-                        : currentUser?.roles?.[0]?.name) ||
-                      (userRole === 'STAKEHOLDER' || userRole === 'PIC' ? 'PIC' : 'Karyawan')}
-                </span>
+                {/* Chip Pindah Stasiun (Mobile) */}
+                {showStationChip && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.94 }}
+                    onClick={() => setIsStationSheetOpen(true)}
+                    className="min-h-[44px] text-xs font-bold font-heading text-[#3A6B80] bg-[#EEF5F9] hover:bg-[#D1E4EF] active:bg-[#BCE3CF] border border-[#6A9DB3]/40 px-2.5 py-1 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition-all shadow-2xs shrink-0 focus-visible:outline-2 focus-visible:outline-[#3A6B80]"
+                    title="Pindah Stasiun Kerja"
+                    aria-label="Pilih Stasiun Kerja"
+                  >
+                    <span className="truncate max-w-[85px] sm:max-w-none">
+                      {currentStationObj?.label || 'Stasiun'}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 stroke-[2.5] shrink-0" aria-hidden="true" />
+                  </motion.button>
+                )}
               </div>
 
-              <div className="relative shrink-0 w-10 h-10 flex items-center justify-center">
-                <Avatar size="md" />
+              {/* Desktop / Tablet kiri (md+): Judul Halaman Aktif + Chip Stasiun */}
+              <div className="hidden md:flex items-center gap-2.5 min-w-0">
+                <h1 className="font-heading text-base font-semibold text-[#2C3E50] truncate m-0">
+                  {activeLabel}
+                </h1>
+
+                {showStationChip && (
+                  <button
+                    type="button"
+                    onClick={() => setIsStationSheetOpen(true)}
+                    className="min-h-[38px] text-xs font-bold font-heading text-[#2A5266] bg-[#EEF5F9] hover:bg-[#D1E4EF] border border-[#CBDDE6] px-2.5 py-1 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[#3A6B80]"
+                    title="Pindah Stasiun Kerja"
+                    aria-label="Pilih Stasiun Kerja"
+                  >
+                    <span className="truncate">{currentStationObj?.label || 'Stasiun'}</span>
+                    <ChevronDown className="w-3.5 h-3.5 stroke-[2.5] shrink-0" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              {/* Kanan: Notifikasi Pesanan Website + Status Koneksi (md+) + Klaster Pengguna (Mobile) */}
+              <div className="flex items-center gap-2 shrink-0">
+                {showPosWebsiteNotif && <POSWebsiteNotificationBell />}
+
+                {/* Indikator Status Backend Ringkas pada Desktop/Tablet (Profil sudah di footer sidebar) */}
                 <span
-                  className={`w-3 h-3 rounded-full absolute -bottom-0.5 -right-0.5 border-2 border-white transition-colors ${
-                    syncStatus === 'ONLINE' ? 'bg-[#2F7D5B]' : 'bg-[#556575]'
+                  className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                    syncStatus === 'ONLINE'
+                      ? 'bg-[#EAF5EE] border-[#BCE3CF] text-[#216347]'
+                      : 'bg-[#F5F1EB] border-[#EDE8DF] text-[#556575]'
                   }`}
                   title={`Status Backend: ${syncStatus}`}
-                />
-              </div>
-            </motion.button>
-          )}
-        </header>
-      </div>
-      )}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      syncStatus === 'ONLINE' ? 'bg-[#216347]' : 'bg-[#556575]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{syncStatus === 'ONLINE' ? 'Terhubung' : 'Offline'}</span>
+                </span>
 
-      {/* Konten Halaman Aktif (Form Penuh vs Admin vs Profile vs Produksi 1 vs Produksi 2) */}
-      <main className={isFullPageForm ? 'w-full flex-1 p-0 flex flex-col' : 'flex-1 p-3.5 sm:p-4'}>
-        <motion.div
-          key={currentRouteKey}
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full flex-1"
-        >
+                {!isProfileActive && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={openProfile}
+                    className="md:hidden min-h-[44px] flex items-center gap-2 text-right transition-opacity cursor-pointer min-w-0 shrink-0 p-1 focus-visible:outline-2 focus-visible:outline-[#3A6B80]"
+                    title="Buka Profil Pengguna"
+                    aria-label="Profil Pengguna"
+                  >
+                    <div className="flex flex-col items-end min-w-0 max-w-[120px]">
+                      <span className="text-[13px] font-semibold text-[#2C3E50] leading-tight truncate w-full">
+                        {currentUser?.is_superadmin ? 'Admin' : (currentUser?.full_name?.split(' ')[0] || operatorName || operatorId || 'Operator')}
+                      </span>
+                      <span className="text-[11px] text-[#556575] leading-tight truncate w-full">
+                        {currentUser?.is_superadmin
+                          ? 'Super Admin'
+                          : (typeof currentUser?.roles?.[0] === 'string'
+                              ? currentUser.roles[0]
+                              : currentUser?.roles?.[0]?.name) ||
+                            (userRole === 'STAKEHOLDER' || userRole === 'PIC' ? 'PIC' : 'Karyawan')}
+                      </span>
+                    </div>
+
+                    <div className="relative shrink-0 w-10 h-10 flex items-center justify-center">
+                      <Avatar size="md" />
+                      <span
+                        className={`w-3 h-3 rounded-full absolute -bottom-0.5 -right-0.5 border-2 border-white transition-colors ${
+                          syncStatus === 'ONLINE' ? 'bg-[#2F7D5B]' : 'bg-[#556575]'
+                        }`}
+                        title={`Status Backend: ${syncStatus}`}
+                      />
+                    </div>
+                  </motion.button>
+                )}
+              </div>
+            </header>
+          </div>
+        )}
+
+        {/* Konten Halaman Aktif */}
+        <main className={isFullPageForm ? 'w-full flex-1 p-0 flex flex-col' : 'flex-1 p-4 sm:p-6 md:pb-8'}>
+          <motion.div
+            key={currentRouteKey}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            className={isFullPageForm ? 'w-full flex-1' : 'max-w-7xl w-full mx-auto flex-1'}
+          >
           {editingProduct ? (
             <ProductEditPage
               productId={editingProduct}
@@ -408,10 +457,11 @@ export default function App() {
               )}
             </>
           )}
-        </motion.div>
-      </main>
+          </motion.div>
+        </main>
+      </div>
 
-      {/* Bottom Navigation Terpadu & Responsif */}
+      {/* Bottom Navigation Terpadu & Responsif (khusus mobile < md) */}
       <BottomNav />
 
       {/* Bottom Sheet Pindah Stasiun (Hanya jika pengguna punya > 1 stasiun di halaman stasiun) */}

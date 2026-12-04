@@ -23,6 +23,8 @@ import {
   ShoppingBag,
   Scan,
   Package,
+  User,
+  Filter,
   X
 } from 'lucide-react'
 import { useProduction1Store } from '../../store/production1Store'
@@ -35,6 +37,8 @@ import POSOrderFulfillmentModal from './POSOrderFulfillmentModal'
 import POSThermalReceiptModal from './POSThermalReceiptModal'
 import POSQrisModal from './POSQrisModal'
 import POSPostPaymentScanModal from './POSPostPaymentScanModal'
+import { getChannelTheme } from './channelThemes'
+import { Modal } from '../ui/Modal'
 
 function formatRupiah(val) {
   return new Intl.NumberFormat('id-ID', {
@@ -42,6 +46,41 @@ function formatRupiah(val) {
     currency: 'IDR',
     maximumFractionDigits: 0
   }).format(val || 0)
+}
+
+function formatExcelDate(dateStr) {
+  if (!dateStr) return '-'
+  const d = new Date(dateStr)
+  if (Number.isNaN(d.getTime())) return '-'
+  return d.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  })
+}
+
+const CHANNEL_EXPORT_LABELS = {
+  OFFLINE: 'Kasir Toko',
+  SHOPEEFOOD: 'ShopeeFood',
+  GRABFOOD: 'GrabFood',
+  GOFOOD: 'GoFood',
+  WEBSITE: 'Website'
+}
+
+const PAYMENT_EXPORT_LABELS = {
+  CASH: 'Tunai',
+  QRIS: 'QRIS',
+  TRANSFER: 'Transfer Bank',
+  EXTERNAL_PAID: 'Aplikasi Ojol/Web',
+  UNPAID: 'Belum Dibayar'
+}
+
+function formatChannelLabel(channel) {
+  return CHANNEL_EXPORT_LABELS[(channel || '').toUpperCase()] || channel || '-'
+}
+
+function formatPaymentLabel(method) {
+  return PAYMENT_EXPORT_LABELS[(method || '').toUpperCase()] || method || '-'
 }
 
 function formatOrderTimeOnly(dateStr) {
@@ -54,7 +93,7 @@ function formatOrderTimeOnly(dateStr) {
   }) + ' WIB'
 }
 
-function renderVerticalOrderItems(orderItemsList, totalItems, keyPrefix) {
+function renderVerticalOrderItems(orderItemsList, totalItems, keyPrefix, specByProductId = {}) {
   if (!orderItemsList || orderItemsList.length === 0) {
     return (
       <span className="text-xs font-semibold text-[#2C3E50] block">
@@ -64,20 +103,65 @@ function renderVerticalOrderItems(orderItemsList, totalItems, keyPrefix) {
   }
   return (
     <ul className="space-y-1 md:max-w-xs">
-      {orderItemsList.map((it, idx) => (
-        <li
-          key={`${keyPrefix}-${it.product_id || idx}`}
-          className="flex items-baseline justify-between gap-2 text-xs sm:text-[13px]"
-        >
-          <span className="font-semibold text-[#2C3E50] truncate">
-            {it.product_name}
-          </span>
-          <span className="font-mono font-bold text-[#3A6B80] tabular-nums shrink-0">
-            ×{it.qty_ordered}
-          </span>
-        </li>
-      ))}
+      {orderItemsList.map((it, idx) => {
+        const itemSpec = it.spec || specByProductId[it.product_id]
+        return (
+          <li
+            key={`${keyPrefix}-${it.product_id || idx}`}
+            className="flex items-baseline justify-between gap-2 text-xs sm:text-[13px]"
+          >
+            <div className="min-w-0 truncate">
+              <span className="font-semibold text-[#2C3E50]">
+                {it.product_name}
+              </span>
+              {itemSpec && (
+                <span className="text-[11px] font-normal text-[#6B7B8D] ml-1.5">
+                  ({itemSpec})
+                </span>
+              )}
+            </div>
+            <span className="font-mono font-bold text-[#3A6B80] tabular-nums shrink-0">
+              ×{it.qty_ordered}
+            </span>
+          </li>
+        )
+      })}
     </ul>
+  )
+}
+
+function renderViewModeToggle(viewMode, setViewMode) {
+  return (
+    <div className="hidden md:inline-flex items-center bg-white border border-[#EDE8DF] rounded-xl p-1 gap-1 shadow-2xs shrink-0">
+      <button
+        type="button"
+        onClick={() => setViewMode('LIST')}
+        aria-label="Tampilan list"
+        aria-pressed={viewMode === 'LIST'}
+        className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+          viewMode === 'LIST'
+            ? 'bg-[#2C3E50] text-white'
+            : 'text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB]'
+        }`}
+      >
+        <List className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>List</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setViewMode('GRID')}
+        aria-label="Tampilan grid"
+        aria-pressed={viewMode === 'GRID'}
+        className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+          viewMode === 'GRID'
+            ? 'bg-[#2C3E50] text-white'
+            : 'text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB]'
+        }`}
+      >
+        <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>Grid</span>
+      </button>
+    </div>
   )
 }
 
@@ -134,6 +218,8 @@ export default function POSView() {
   const storeCatalog = useProduction1Store((s) => s.catalogProducts)
   const fetchCatalogProducts = useProduction1Store((s) => s.fetchCatalogProducts)
   const activeProd2Tab = useProduction1Store((s) => s.activeProd2Tab)
+  const pendingQueueChannelFilter = useProduction1Store((s) => s.pendingQueueChannelFilter)
+  const setPendingQueueChannelFilter = useProduction1Store((s) => s.setPendingQueueChannelFilter)
   const currentUser = useProduction1Store((s) => s.currentUser)
   const isDevMode = useProduction1Store((s) => s.isDevMode)
   const canViewRevenue = canAccess('pos:view_revenue', currentUser, isDevMode)
@@ -178,6 +264,7 @@ export default function POSView() {
   const [isNewOjolModalOpen, setIsNewOjolModalOpen] = useState(false)
   const [fulfillingOrder, setFulfillingOrder] = useState(null)
   const [queueChannelFilter, setQueueChannelFilter] = useState('ALL') // ALL | SHOPEEFOOD | GRABFOOD | GOFOOD | WEBSITE
+  const [queueViewMode, setQueueViewMode] = useState('LIST') // 'LIST' | 'GRID'
 
   // 4. Riwayat State
   const [dailySummary, setDailySummary] = useState(null)
@@ -185,6 +272,13 @@ export default function POSView() {
   const [isLoadingHistory, setIsLoadingHistory] = useState(false)
   const [searchHistory, setSearchHistory] = useState('')
   const [historyViewMode, setHistoryViewMode] = useState('LIST') // 'LIST' | 'GRID'
+  const [isHistoryFilterOpen, setIsHistoryFilterOpen] = useState(false)
+  const [historyDateFilter, setHistoryDateFilter] = useState('ALL')
+  const [historyCustomDate, setHistoryCustomDate] = useState('')
+  const [historyRangeStart, setHistoryRangeStart] = useState('')
+  const [historyRangeEnd, setHistoryRangeEnd] = useState('')
+  const [historyChannelFilter, setHistoryChannelFilter] = useState('ALL')
+  const [historyPaymentFilter, setHistoryPaymentFilter] = useState('ALL')
 
   // 5. Real-time Inventory Stock (Hasil Verifikasi ACC Sales)
   const [inventoryStock, setInventoryStock] = useState({})
@@ -248,8 +342,13 @@ export default function POSView() {
     ? storeCatalog.filter((p) => Boolean(p.is_active ?? p.isDisplayActive))
     : [
         { id: 'FG_MIKA', name: 'Dimsum Mika', price: 45000, spec: '50 Pcs / Mika' },
-        { id: 'FG_VAKUM', name: 'Dimsum Vakum', price: 55000, spec: '25 Pcs / Pack' }
+        { id: 'FG_VAKUM', name: 'Dimsum Vakum', price: 50000, spec: '25 Pcs / Pack' }
       ]
+
+  const productSpecById = (storeCatalog && storeCatalog.length > 0 ? storeCatalog : products).reduce((acc, p) => {
+    if (p.id && p.spec) acc[p.id] = p.spec
+    return acc
+  }, { FG_MIKA: '50 Pcs / Mika', FG_VAKUM: '25 Pcs / Pack' })
 
   // Perhitungan Kasir
   const totalAmount = cartItems.reduce((acc, it) => acc + ((it.price || 0) * (it.qty || 1)), 0)
@@ -265,12 +364,21 @@ export default function POSView() {
       setIsLoadingQueue(true)
       const data = await apiGet('/pos/orders?status=PENDING_SCAN')
       setOrdersQueue(data || [])
+      window.dispatchEvent(new Event('mdi:pos-orders-updated'))
     } catch (err) {
       console.error('Failed to load queue:', err)
     } finally {
       setIsLoadingQueue(false)
     }
   }
+
+  useEffect(() => {
+    if (activeTab === 'QUEUE' && pendingQueueChannelFilter) {
+      setQueueChannelFilter(pendingQueueChannelFilter)
+      setPendingQueueChannelFilter(null)
+      fetchOrdersQueue()
+    }
+  }, [activeTab, pendingQueueChannelFilter, setPendingQueueChannelFilter])
 
   // Load Riwayat & Daily Summary
   useEffect(() => {
@@ -288,7 +396,7 @@ export default function POSView() {
     } else if (activeTab === 'HISTORY') {
       Promise.all([
         apiGet('/pos/daily-summary'),
-        apiGet('/pos/orders?status=COMPLETED&limit=30')
+        apiGet('/pos/orders?status=COMPLETED&limit=100')
       ])
         .then(([sum, orders]) => {
           if (isMounted) {
@@ -442,7 +550,10 @@ export default function POSView() {
         order_no: res.order?.order_no || 'ORD-NEW',
         channel: 'OFFLINE',
         customer_name: customerName.trim() || 'Walk-in',
-        items,
+        items: items.map((it) => ({
+          ...it,
+          spec: productSpecById[it.product_id]
+        })),
         scanned_lots,
         total_items: totalItems,
         total_amount: totalAmount,
@@ -555,15 +666,11 @@ export default function POSView() {
   // ==========================================
 
   const handleCreateOjolOrder = async (orderData) => {
-    try {
-      await apiPost('/pos/orders', orderData)
-      if (isAudioEnabled) playSuccessBeep()
-      setIsNewOjolModalOpen(false)
-      fetchOrdersQueue()
-    } catch (err) {
-      if (isAudioEnabled) playErrorBeep()
-      alert(err?.message || 'Gagal membuat pesanan ojol.')
-    }
+    await apiPost('/pos/orders', orderData)
+    if (isAudioEnabled) playSuccessBeep()
+    setIsNewOjolModalOpen(false)
+    fetchOrdersQueue()
+    fetchInventoryStock()
   }
 
   const handleCopyBank = (text, key) => {
@@ -577,10 +684,67 @@ export default function POSView() {
     return ord.channel === queueChannelFilter
   })
 
+  const isHistoryFilterActive =
+    historyDateFilter !== 'ALL' ||
+    historyChannelFilter !== 'ALL' ||
+    historyPaymentFilter !== 'ALL'
+
+  const handleResetHistoryFilter = () => {
+    setHistoryDateFilter('ALL')
+    setHistoryCustomDate('')
+    setHistoryRangeStart('')
+    setHistoryRangeEnd('')
+    setHistoryChannelFilter('ALL')
+    setHistoryPaymentFilter('ALL')
+  }
+
   const filteredHistoryOrders = completedOrders.filter((ord) => {
+    // 1. Filter Tanggal
+    if (historyDateFilter !== 'ALL') {
+      const rawDate = ord.completed_at || ord.created_at
+      const d = rawDate ? new Date(rawDate) : null
+      if (!d || Number.isNaN(d.getTime())) return false
+      const ordKey = toLocalDateKey(d)
+      const now = new Date()
+      const todayKey = toLocalDateKey(now)
+      const yesterday = new Date(now)
+      yesterday.setDate(now.getDate() - 1)
+      const yesterdayKey = toLocalDateKey(yesterday)
+
+      if (historyDateFilter === 'TODAY' && ordKey !== todayKey) return false
+      if (historyDateFilter === 'YESTERDAY' && ordKey !== yesterdayKey) return false
+      if (historyDateFilter === 'LAST_7_DAYS') {
+        const sevenDaysAgo = new Date(now)
+        sevenDaysAgo.setHours(0, 0, 0, 0)
+        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6)
+        if (d < sevenDaysAgo) return false
+      }
+      if (historyDateFilter === 'CUSTOM' && historyCustomDate && ordKey !== historyCustomDate) {
+        return false
+      }
+      if (historyDateFilter === 'RANGE') {
+        if (historyRangeStart && ordKey < historyRangeStart) return false
+        if (historyRangeEnd && ordKey > historyRangeEnd) return false
+      }
+    }
+
+    // 2. Filter Channel
+    if (historyChannelFilter !== 'ALL' && (ord.channel || '').toUpperCase() !== historyChannelFilter) {
+      return false
+    }
+
+    // 3. Filter Metode Pembayaran
+    if (historyPaymentFilter !== 'ALL' && (ord.payment_method || '').toUpperCase() !== historyPaymentFilter) {
+      return false
+    }
+
+    // 4. Filter Kata Kunci Pencarian
     if (!searchHistory.trim()) return true
     const q = searchHistory.toLowerCase()
-    const itemsText = (ord.items || []).map((it) => it.product_name).join(' ').toLowerCase()
+    const itemsText = (ord.items || [])
+      .map((it) => `${it.product_name} ${it.spec || productSpecById[it.product_id] || ''}`)
+      .join(' ')
+      .toLowerCase()
     return (
       (ord.order_no || '').toLowerCase().includes(q) ||
       (ord.customer_name || '').toLowerCase().includes(q) ||
@@ -591,46 +755,77 @@ export default function POSView() {
     )
   })
 
+  const buildHistoryFilterSummary = () => {
+    const parts = []
+    if (historyDateFilter === 'TODAY') parts.push('Tanggal: Hari Ini')
+    else if (historyDateFilter === 'YESTERDAY') parts.push('Tanggal: Kemarin')
+    else if (historyDateFilter === 'LAST_7_DAYS') parts.push('Tanggal: 7 Hari Terakhir')
+    else if (historyDateFilter === 'CUSTOM' && historyCustomDate) parts.push(`Tanggal: ${historyCustomDate}`)
+    else if (historyDateFilter === 'RANGE' && (historyRangeStart || historyRangeEnd)) {
+      parts.push(`Tanggal: ${historyRangeStart || '...'} s/d ${historyRangeEnd || '...'}`)
+    }
+    if (historyChannelFilter !== 'ALL') parts.push(`Saluran: ${formatChannelLabel(historyChannelFilter)}`)
+    if (historyPaymentFilter !== 'ALL') parts.push(`Metode: ${formatPaymentLabel(historyPaymentFilter)}`)
+    if (searchHistory.trim()) parts.push(`Pencarian: "${searchHistory.trim()}"`)
+    return parts.length > 0 ? parts.join(' | ') : 'Semua Transaksi'
+  }
+
   const handleExportHistoryExcel = () => {
     if (filteredHistoryOrders.length === 0) return
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const rows = filteredHistoryOrders.map((ord, idx) => ({
-      no: idx + 1,
-      order_no: ord.order_no || '-',
-      channel: ord.channel || '-',
-      customer_name: ord.customer_name || 'Walk-in',
-      items_summary: (ord.items || []).map((it) => `${it.product_name} (${it.qty_ordered})`).join(', ') || '-',
-      total_items: Number(ord.total_items) || 0,
-      payment_method: ord.payment_method || '-',
-      total_amount: Number(ord.total_amount) || 0,
-      cashier_name: ord.cashier_name || 'Kasir',
-      completed_at: ord.completed_at || ord.created_at
-        ? new Date(ord.completed_at || ord.created_at).toLocaleString('id-ID')
-        : '-'
-    }))
+    const now = new Date()
+    const todayStr = toLocalDateKey(now)
+    const rows = filteredHistoryOrders.map((ord, idx) => {
+      const ts = ord.completed_at || ord.created_at
+      const customerLabel =
+        !ord.customer_name || ord.customer_name === 'Walk-in'
+          ? 'Umum (Walk-in)'
+          : ord.customer_name
+      const productLines = (ord.items || []).map((it) => {
+        const s = it.spec || productSpecById[it.product_id]
+        return `${it.product_name}${s ? ` (${s})` : ''} x ${it.qty_ordered}`
+      })
+
+      return {
+        no: idx + 1,
+        order_date: formatExcelDate(ts),
+        order_time: formatOrderTimeOnly(ts),
+        order_no: ord.order_no || '-',
+        customer_name: customerLabel,
+        channel_label: formatChannelLabel(ord.channel),
+        items_summary: productLines.length > 0 ? productLines.join('\n') : `${ord.total_items || 0} pack`,
+        total_items: Number(ord.total_items) || 0,
+        payment_label: formatPaymentLabel(ord.payment_method),
+        total_amount: Number(ord.total_amount) || 0,
+        cashier_name: ord.cashier_name || 'Kasir'
+      }
+    })
+
     downloadExcelXml({
-      fileName: `Riwayat_Transaksi_POS_${todayStr}.xls`,
-      sheetName: 'Riwayat POS',
-      title: 'RIWAYAT TRANSAKSI KASIR (POS) - PT MAKAN DIMSUM INDONESIA',
+      fileName: `Laporan_Omzet_Kasir_${todayStr}.xls`,
+      sheetName: 'Laporan Omzet',
+      title: 'LAPORAN PENJUALAN KASIR (POS) PT MAKAN DIMSUM INDONESIA',
       subtitles: [
-        `Kasir : ${currentUser?.full_name || currentUser?.username || 'Kasir'}`,
-        `Filter: ${searchHistory.trim() || 'Semua Transaksi'} (${rows.length} transaksi)`
+        `Dicetak oleh: ${currentUser?.full_name || currentUser?.username || 'Kasir'}`,
+        `Tanggal Cetak: ${formatExcelDate(now.toISOString())} ${formatOrderTimeOnly(now.toISOString())}`,
+        `Filter Data: ${buildHistoryFilterSummary()} (${rows.length} transaksi)`
       ],
       columns: [
-        { key: 'no', header: 'No', width: 40, align: 'center' },
-        { key: 'order_no', header: 'No. Order', width: 165, align: 'left' },
-        { key: 'channel', header: 'Channel', width: 95, align: 'center' },
-        { key: 'customer_name', header: 'Pembeli', width: 135, align: 'left' },
-        { key: 'items_summary', header: 'Detail Item', width: 220, align: 'left' },
-        { key: 'total_items', header: 'Total Pack', width: 85, align: 'right' },
-        { key: 'payment_method', header: 'Metode Bayar', width: 105, align: 'center' },
-        { key: 'total_amount', header: 'Nominal (Rp)', width: 120, align: 'right' },
-        { key: 'cashier_name', header: 'Kasir', width: 135, align: 'left' },
-        { key: 'completed_at', header: 'Waktu Selesai', width: 145, align: 'center' }
+        { key: 'no', header: 'No.', width: 38, align: 'center' },
+        { key: 'order_date', header: 'Tanggal', width: 85, align: 'center' },
+        { key: 'order_time', header: 'Jam', width: 75, align: 'center' },
+        { key: 'order_no', header: 'Nomor Transaksi', width: 175, align: 'left' },
+        { key: 'customer_name', header: 'Pelanggan', width: 130, align: 'left' },
+        { key: 'channel_label', header: 'Saluran Penjualan', width: 115, align: 'center' },
+        { key: 'items_summary', header: 'Rincian Produk Terjual', width: 250, align: 'left', wrap: true },
+        { key: 'total_items', header: 'Jumlah (Pack)', width: 90, align: 'right', format: 'number' },
+        { key: 'payment_label', header: 'Metode Pembayaran', width: 125, align: 'center' },
+        { key: 'total_amount', header: 'Total Penjualan', width: 130, align: 'right', format: 'currency' },
+        { key: 'cashier_name', header: 'Kasir', width: 135, align: 'left' }
       ],
       data: rows,
       totals: {
-        label: 'TOTAL',
+        label: 'TOTAL PENJUALAN',
+        mergeLabel: true,
         values: {
           total_items: rows.reduce((s, r) => s + r.total_items, 0),
           total_amount: rows.reduce((s, r) => s + r.total_amount, 0)
@@ -651,7 +846,7 @@ export default function POSView() {
             {/* Quick Product Chips (Mobile) */}
             <div className="bg-white border border-[#EDE8DF] rounded-2xl p-3 shadow-2xs sm:hidden space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#2C3E50] uppercase tracking-wider">
+                <span className="text-xs font-semibold text-[#2C3E50]">
                   Produk
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -716,7 +911,14 @@ export default function POSView() {
                           <Package className="w-3.5 h-3.5 text-[#8C9BA8]" aria-hidden="true" />
                         )}
                       </span>
-                      <span>{p.name}</span>
+                      <div className="text-left leading-tight">
+                        <span className="block">{p.name}</span>
+                        {p.spec && (
+                          <span className="block text-[10px] font-normal text-[#6B7B8D]">
+                            {p.spec}
+                          </span>
+                        )}
+                      </div>
                       {verifiedStock !== null && (
                         <span className={`px-1 py-0.2 rounded text-[9px] font-mono font-bold ${
                           isOutOfStock
@@ -790,7 +992,7 @@ export default function POSView() {
             {/* Tablet & Desktop: Quick Product Grid */}
             <div className="hidden sm:block bg-white border border-[#EDE8DF] rounded-2xl p-3.5 sm:p-4 shadow-2xs space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#2C3E50] uppercase tracking-wider block">
+                <span className="text-xs font-semibold text-[#2C3E50] block">
                   Produk
                 </span>
                 <div className="flex items-center gap-2">
@@ -818,7 +1020,7 @@ export default function POSView() {
                   </button>
                 </div>
               </div>
-              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className={`grid gap-3 ${products.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 lg:grid-cols-3'}`}>
                 {products.map((p) => {
                   const cartItem = cartItems.find((it) => it.product_id === p.id)
                   const inCartQty = cartItem?.qty || 0
@@ -829,21 +1031,24 @@ export default function POSView() {
                   const thumbSrc = p.thumbnail_url || p.image_url
 
                   return (
-                    <motion.button
+                    <div
                       key={p.id}
-                      type="button"
-                      disabled={isOutOfStock}
-                      whileTap={!isOutOfStock ? { scale: 0.98 } : undefined}
-                      onClick={() => handleAddProduct(p)}
-                      className={`p-2.5 rounded-xl border text-left flex flex-col justify-between transition-all relative ${
+                      className={`p-2.5 rounded-xl border text-left flex flex-col justify-between transition-all ${
                         isOutOfStock
-                          ? 'bg-[#F9F7F5] border-[#EDE8DF] opacity-60 cursor-not-allowed'
+                          ? 'bg-[#F9F7F5] border-[#EDE8DF] opacity-60'
                           : inCartQty > 0
-                          ? 'bg-[#EEF5F9] border-[#4685ac]/50 ring-1 ring-[#4685ac]/30 cursor-pointer'
-                          : 'bg-[#F5F1EB] hover:bg-[#EDE8DF] border-[#EDE8DF] cursor-pointer'
+                          ? 'bg-[#EEF5F9] border-[#4685ac]/50 ring-1 ring-[#4685ac]/30'
+                          : 'bg-[#F5F1EB] hover:bg-[#EDE8DF] border-[#EDE8DF]'
                       }`}
                     >
-                      <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={() => handleAddProduct(p)}
+                        className={`text-left w-full space-y-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4685ac] rounded-lg ${
+                          isOutOfStock ? 'cursor-not-allowed' : 'cursor-pointer'
+                        }`}
+                      >
                         {/* Thumbnail Produk (1:1 utuh tanpa crop) */}
                         <div className="w-full aspect-square rounded-lg overflow-hidden bg-white border border-[#EDE8DF] flex items-center justify-center">
                           {thumbSrc ? (
@@ -861,16 +1066,9 @@ export default function POSView() {
                         </div>
 
                         <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-xs sm:text-sm text-[#2C3E50] truncate">
-                              {p.name}
-                            </span>
-                            {inCartQty > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-[#3A6B80] text-white shrink-0 tabular-nums">
-                                {inCartQty}×
-                              </span>
-                            )}
-                          </div>
+                          <span className="font-bold text-xs sm:text-sm text-[#2C3E50] block truncate">
+                            {p.name}
+                          </span>
                           {p.spec && (
                             <span className="text-[11px] text-[#6B7B8D] block mt-0.5 truncate">
                               {p.spec}
@@ -900,21 +1098,53 @@ export default function POSView() {
                             )}
                           </div>
                         </div>
-                      </div>
+                      </button>
 
-                      <div className="flex items-center justify-between pt-2 mt-2 border-t border-[#EDE8DF]">
-                        <span className="font-bold text-xs font-mono text-[#2C3E50]">
+                      <div className="flex items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-[#EDE8DF]">
+                        <span className="font-bold text-xs font-mono text-[#2C3E50] tabular-nums">
                           {formatRupiah(p.price)}
                         </span>
-                        <span className={`w-6 h-6 rounded-md flex items-center justify-center border ${
-                          isOutOfStock
-                            ? 'bg-gray-100 text-gray-400 border-gray-200'
-                            : 'bg-white text-[#3A6B80] border-[#EDE8DF]'
-                        }`}>
-                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                        </span>
+
+                        {inCartQty > 0 ? (
+                          <div className="inline-flex items-center bg-white rounded-lg border border-[#4685ac]/40 p-0.5 shadow-2xs shrink-0">
+                            <button
+                              type="button"
+                              aria-label={`Kurangi ${p.name} dari produk`}
+                              onClick={() => handleUpdateQty(p.id, inCartQty - 1)}
+                              className="w-7 h-7 rounded-md flex items-center justify-center text-[#2C3E50] hover:bg-[#F5F1EB] transition-colors cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                            <span className="min-w-6 px-1 text-center font-mono font-bold text-xs text-[#2C3E50] tabular-nums">
+                              {inCartQty}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={remainingStock !== null && remainingStock <= 0}
+                              aria-label={`Tambah ${p.name} dari produk`}
+                              onClick={() => handleAddProduct(p)}
+                              className="w-7 h-7 rounded-md flex items-center justify-center text-[#3A6B80] hover:bg-[#EEF5F9] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isOutOfStock}
+                            aria-label={`Tambah ${p.name} ke keranjang`}
+                            onClick={() => handleAddProduct(p)}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-colors ${
+                              isOutOfStock
+                                ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
+                                : 'bg-white text-[#3A6B80] border-[#DED8CE] hover:bg-[#3A6B80] hover:text-white hover:border-[#3A6B80] cursor-pointer'
+                            }`}
+                          >
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
-                    </motion.button>
+                    </div>
                   )
                 })}
               </div>
@@ -926,7 +1156,7 @@ export default function POSView() {
             {/* KERANJANG BELANJA & TOTAL HARGA */}
             <div className="bg-white border border-[#EDE8DF] rounded-2xl p-3.5 sm:p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between border-b border-[#EDE8DF] pb-2.5">
-                <span className="text-xs sm:text-sm font-bold text-[#2C3E50] uppercase tracking-wider">
+                <span className="text-sm font-semibold text-[#2C3E50]">
                   Keranjang
                 </span>
 
@@ -970,9 +1200,12 @@ export default function POSView() {
                             </span>
                           </div>
 
-                          {/* Baris 2: Harga satuan, stepper qty, dan tombol hapus */}
+                          {/* Baris 2: Varian/isi & harga satuan, stepper qty, dan tombol hapus */}
                           <div className="flex items-center justify-between gap-3">
-                            <span className="text-[11px] text-[#6B7B8D] tabular-nums">
+                            <span className="text-[11px] text-[#6B7B8D] tabular-nums truncate">
+                              {(it.spec || productSpecById[it.product_id])
+                                ? `${it.spec || productSpecById[it.product_id]} · `
+                                : ''}
                               {formatRupiah(it.price)} / pack
                             </span>
 
@@ -1018,32 +1251,53 @@ export default function POSView() {
 
               {/* Total Harga di dalam kotak Keranjang */}
               <div className="flex items-baseline justify-between gap-2 pt-3 border-t border-[#EDE8DF]">
-                <span className="text-xs font-bold text-[#556575] uppercase tracking-wider">
+                <span className="text-xs font-semibold text-[#556575]">
                   Total{totalItems > 0 ? ` (${totalItems} pack)` : ''}
                 </span>
-                <span className="text-xl sm:text-2xl font-extrabold text-[#2C3E50] font-heading tabular-nums">
+                <span className="text-xl sm:text-2xl font-semibold text-[#2C3E50] font-heading tabular-nums">
                   {formatRupiah(totalAmount)}
                 </span>
               </div>
             </div>
 
-            <div className="bg-white border border-[#EDE8DF] rounded-2xl p-3.5 sm:p-5 shadow-xs space-y-4">
+            <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
               {/* Pelanggan */}
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EDE8DF] text-xs">
-                <span className="text-xs font-medium text-[#556575] shrink-0">Pelanggan:</span>
-                <input
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Walk-in"
-                  aria-label="Nama pelanggan"
-                  className="w-full max-w-[180px] min-w-0 h-10 bg-[#F5F1EB] border border-[#EDE8DF] rounded-lg px-2.5 text-right text-xs font-medium text-[#2C3E50] focus:bg-white focus:outline-none focus:border-[#4685ac] transition-colors"
-                />
+              <div className="space-y-1.5 pb-3 border-b border-[#EDE8DF]">
+                <label
+                  htmlFor="pos-customer-name"
+                  className="text-xs font-medium text-[#556575] block"
+                >
+                  Pelanggan
+                </label>
+                <div className="relative">
+                  <User
+                    className="w-4 h-4 text-[#6B7B8D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="pos-customer-name"
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Walk-in atau nama pembeli"
+                    className="w-full h-11 bg-white border border-[#DED8CE] hover:border-[#C5BEB2] focus:border-[#4685ac] focus:ring-2 focus:ring-[#4685ac]/15 rounded-xl pl-9 pr-8 text-left text-xs sm:text-sm font-medium text-[#2C3E50] placeholder:text-[#8C9BA8] placeholder:font-normal focus:outline-none transition-colors shadow-2xs"
+                  />
+                  {customerName && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomerName('')}
+                      aria-label="Hapus nama pelanggan"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB] absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Metode Pembayaran */}
               <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-[#556575] uppercase tracking-wider block">
+                <span className="text-xs font-medium text-[#556575] block">
                   Metode
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -1204,15 +1458,33 @@ export default function POSView() {
       {/* ===================================================================== */}
       {activeTab === 'QUEUE' && (
         <div className="space-y-4">
-          {/* Header Action Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
-            <div>
-              <span className="text-xs sm:text-sm font-bold text-[#2C3E50] font-heading block">
-                Antrean Pesanan ({ordersQueue.length})
-              </span>
-              <span className="text-[11px] text-[#6B7B8D]">
-                ShopeeFood, GrabFood, GoFood, & Website
-              </span>
+          {/* Channel Switch Bar & Tambah Pesanan Ojol */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-w-0">
+              {[
+                { id: 'ALL', label: 'Semua' },
+                { id: 'SHOPEEFOOD', label: 'ShopeeFood' },
+                { id: 'GRABFOOD', label: 'GrabFood' },
+                { id: 'GOFOOD', label: 'GoFood' },
+                { id: 'WEBSITE', label: 'Website' }
+              ].map((f) => {
+                const active = queueChannelFilter === f.id
+                const theme = getChannelTheme(f.id)
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setQueueChannelFilter(f.id)}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                      active
+                        ? theme.activeButton
+                        : 'bg-white border-[#EDE8DF] text-[#556575] hover:bg-[#F5F1EB]'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                )
+              })}
             </div>
 
             <motion.button
@@ -1226,142 +1498,215 @@ export default function POSView() {
             </motion.button>
           </div>
 
-          {/* Filter Channels Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-1 py-0.5">
-            {[
-              { id: 'ALL', label: 'Semua' },
-              { id: 'SHOPEEFOOD', label: 'ShopeeFood' },
-              { id: 'GRABFOOD', label: 'GrabFood' },
-              { id: 'GOFOOD', label: 'GoFood' },
-              { id: 'WEBSITE', label: 'Website' }
-            ].map((f) => {
-              const active = queueChannelFilter === f.id
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setQueueChannelFilter(f.id)}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                    active
-                      ? 'bg-[#2C3E50] text-white shadow-xs'
-                      : 'bg-white border border-[#EDE8DF] text-[#556575] hover:bg-[#F5F1EB]'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              )
-            })}
-          </div>
-
-          {/* List Antrean - Multi-Column Responsive Grid */}
-          {isLoadingQueue ? (
-            <div className="text-center py-12 text-xs text-[#6B7B8D]">Memuat antrean...</div>
-          ) : filteredQueueOrders.length === 0 ? (
-            <div className="bg-white border border-[#EDE8DF] rounded-2xl p-8 text-center text-[#6B7B8D] space-y-1 shadow-2xs">
-              <Clock className="w-8 h-8 mx-auto text-[#B7C3CE] mb-1" />
-              <span className="text-xs font-bold block text-[#2C3E50]">Tidak ada antrean</span>
+          {/* Daftar Antrean (Default List, dengan opsi Grid) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-xs font-bold text-[#556575]">
+                Pesanan Menunggu
+              </span>
+              {renderViewModeToggle(queueViewMode, setQueueViewMode)}
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filteredQueueOrders.map((ord) => {
-                const isReady = ord.total_scanned >= ord.total_items
-                const channelColors = {
-                  SHOPEEFOOD: 'border-[#EE4D2D] bg-[#EE4D2D]/10 text-[#EE4D2D]',
-                  WEBSITE: 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]',
-                  GRABFOOD: 'border-[#00B14F] bg-[#00B14F]/10 text-[#00B14F]',
-                  GOFOOD: 'border-[#ED2724] bg-[#ED2724]/10 text-[#ED2724]'
-                }
-                const colorClass = channelColors[ord.channel] || 'border-gray-500 bg-gray-50 text-gray-700'
-                const progressPct = Math.round((ord.total_scanned / (ord.total_items || 1)) * 100)
 
-                return (
-                  <motion.div
-                    key={ord.id}
-                    layout
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="bg-white border border-[#EDE8DF] rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3 flex flex-col justify-between"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-lg border ${colorClass}`}>
-                            {ord.channel}
-                          </span>
-                          <span className="text-xs sm:text-sm font-bold text-[#2C3E50] font-heading">
-                            #{ord.order_no}
-                          </span>
-                        </div>
-
-                        <span
-                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full tabular-nums font-mono ${
-                            isReady
-                              ? 'bg-[#2F7D5B] text-white'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {ord.total_scanned}/{ord.total_items} pack
-                        </span>
-                      </div>
-
-                      <div className="text-xs sm:text-sm text-[#2C3E50]">
-                        <span className="font-bold">{ord.customer_name || 'Driver Ojol'}</span>
-                        <div className="text-[11px] text-[#556575] mt-1 space-y-0.5">
-                          {ord.items?.map((it, idx) => (
-                            <div key={idx} className="flex items-center justify-between">
-                              <span>• {it.product_name}</span>
-                              <span className="font-mono font-bold text-[#2C3E50]">{it.qty_ordered} pack</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Progress Bar */}
-                      <div className="w-full h-2 rounded-full bg-[#EDE8DF] overflow-hidden">
-                        <div
-                          style={{ width: `${progressPct}%` }}
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            isReady ? 'bg-[#2F7D5B]' : 'bg-[#3A6B80]'
-                          }`}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="pt-3 flex items-center justify-between border-t border-[#EDE8DF] mt-2">
-                      <span className="text-xs sm:text-sm font-bold text-[#2C3E50] tabular-nums font-mono">
-                        {ord.total_amount != null
-                          ? formatRupiah(ord.total_amount)
-                          : `${ord.total_items} pack`}
+            {isLoadingQueue ? (
+              <div className="text-center py-12 text-xs text-[#6B7B8D]">Memuat antrean...</div>
+            ) : filteredQueueOrders.length === 0 ? (
+              <div className="bg-white border border-[#EDE8DF] rounded-2xl p-8 text-center text-[#6B7B8D] space-y-1 shadow-2xs">
+                <Clock className="w-8 h-8 mx-auto text-[#B7C3CE] mb-1" />
+                <span className="text-xs font-bold block text-[#2C3E50]">Tidak ada antrean</span>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {groupOrdersByDate(filteredQueueOrders).map((group) => (
+                  <div key={`queue-grp-${group.key}`} className="space-y-2.5">
+                    {/* Pembatas Tanggal */}
+                    <div className="flex items-center gap-3 px-1">
+                      <span className="text-xs font-semibold text-[#2C3E50] shrink-0">
+                        {group.label}
                       </span>
-
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.94 }}
-                        onClick={() => setFulfillingOrder(ord)}
-                        className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs ${
-                          isReady
-                            ? 'bg-[#2F7D5B] text-white hover:bg-[#27664B]'
-                            : 'bg-[#3A6B80] text-white hover:bg-[#2F586B]'
-                        }`}
-                      >
-                        {isReady ? (
-                          <>
-                            <Check className="w-4 h-4 stroke-[3]" />
-                            <span>Serahkan</span>
-                          </>
-                        ) : (
-                          <>
-                            <Scan className="w-4 h-4" />
-                            <span>Scan Pack</span>
-                          </>
-                        )}
-                      </motion.button>
+                      <div className="h-px flex-1 bg-[#E4DDD2]" />
+                      <span className="text-xs font-medium text-[#556575] tabular-nums shrink-0">
+                        {group.orders.length} antrean
+                      </span>
                     </div>
-                  </motion.div>
-                )
-              })}
-            </div>
-          )}
+
+                    <div
+                      className={
+                        queueViewMode === 'GRID'
+                          ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
+                          : 'flex flex-col gap-2.5'
+                      }
+                    >
+                      {group.orders.map((ord) => {
+                        const isReady = ord.total_scanned >= ord.total_items
+                        const colorClass = getChannelTheme(ord.channel).badgeClass
+                        const progressPct = Math.round((ord.total_scanned / (ord.total_items || 1)) * 100)
+                        const orderTime = formatOrderTimeOnly(ord.created_at)
+
+                        const actionBtn = (
+                          <button
+                            type="button"
+                            onClick={() => setFulfillingOrder(ord)}
+                            className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors shrink-0 ${
+                              isReady
+                                ? 'bg-[#2F7D5B] text-white hover:bg-[#27664B]'
+                                : 'bg-[#3A6B80] text-white hover:bg-[#2F586B]'
+                            }`}
+                          >
+                            {isReady ? (
+                              <>
+                                <Check className="w-4 h-4 stroke-[3]" aria-hidden="true" />
+                                <span>Serahkan</span>
+                              </>
+                            ) : (
+                              <>
+                                <Scan className="w-4 h-4" aria-hidden="true" />
+                                <span>Scan Pack</span>
+                              </>
+                            )}
+                          </button>
+                        )
+
+                        if (queueViewMode === 'LIST') {
+                          return (
+                            <motion.div
+                              key={ord.id}
+                              layout
+                              initial={{ opacity: 0, y: 6 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              className="bg-white border border-[#EDE8DF] rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-2xs"
+                            >
+                              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-start md:items-center">
+                                {/* Waktu (Emphasized), Channel & Order No */}
+                                <div className="md:col-span-3 space-y-1.5 min-w-0">
+                                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F5F1EB] border border-[#EDE8DF]">
+                                    <Clock className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />
+                                    <span className="text-xs sm:text-sm font-extrabold text-[#2C3E50] tabular-nums font-heading">
+                                      {orderTime}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${colorClass}`}>
+                                      {ord.channel}
+                                    </span>
+                                    <span className="text-[11px] font-bold text-[#6B7B8D] font-mono truncate">
+                                      #{ord.order_no}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Daftar Barang Vertikal */}
+                                <div className="md:col-span-4 space-y-1.5 min-w-0">
+                                  {renderVerticalOrderItems(ord.items, ord.total_items, `q-${ord.id}`, productSpecById)}
+                                  <span className="text-[11px] text-[#6B7B8D] block truncate pt-0.5">
+                                    {ord.customer_name || 'Driver Ojol'}
+                                  </span>
+                                </div>
+
+                                {/* Progres Scan */}
+                                <div className="md:col-span-2 space-y-1.5">
+                                  <span
+                                    className={`text-xs font-bold tabular-nums font-mono block ${
+                                      isReady ? 'text-[#2F7D5B]' : 'text-[#2C3E50]'
+                                    }`}
+                                  >
+                                    {ord.total_scanned}/{ord.total_items} pack
+                                  </span>
+                                  <div className="w-full h-1.5 rounded-full bg-[#EDE8DF] overflow-hidden">
+                                    <div
+                                      style={{ width: `${progressPct}%` }}
+                                      className={`h-full rounded-full transition-all duration-300 ${
+                                        isReady ? 'bg-[#2F7D5B]' : 'bg-[#3A6B80]'
+                                      }`}
+                                    />
+                                  </div>
+                                </div>
+
+                                {/* Nominal & Tombol Aksi */}
+                                <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-3 pt-2.5 md:pt-0 border-t md:border-t-0 border-[#F0EBE2] shrink-0">
+                                  <span className="text-sm sm:text-base font-extrabold text-[#2C3E50] tabular-nums font-heading">
+                                    {ord.total_amount != null
+                                      ? formatRupiah(ord.total_amount)
+                                      : `${ord.total_items} pack`}
+                                  </span>
+                                  {actionBtn}
+                                </div>
+                              </div>
+                            </motion.div>
+                          )
+                        }
+
+                        return (
+                          <motion.div
+                            key={ord.id}
+                            layout
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className="bg-white border border-[#EDE8DF] rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3.5 flex flex-col justify-between"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#F5F1EB] border border-[#EDE8DF]">
+                                    <Clock className="w-3 h-3 text-[#3A6B80] shrink-0" aria-hidden="true" />
+                                    <span className="text-xs font-extrabold text-[#2C3E50] tabular-nums">
+                                      {orderTime}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${colorClass}`}>
+                                      {ord.channel}
+                                    </span>
+                                    <span className="text-[11px] font-mono font-semibold text-[#6B7B8D] truncate">
+                                      #{ord.order_no}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg border tabular-nums font-mono shrink-0 ${
+                                    isReady
+                                      ? 'bg-[#EAF5EE] text-[#1F5D42] border-[#BCE3CF]'
+                                      : 'bg-[#FAF4E6] text-[#8B6A1B] border-[#F3E5C1]'
+                                  }`}
+                                >
+                                  {ord.total_scanned}/{ord.total_items} pack
+                                </span>
+                              </div>
+
+                              <div className="bg-[#FAF8F4] border border-[#F0EBE2] rounded-xl px-3.5 py-2.5 space-y-1.5">
+                                <span className="text-xs font-bold text-[#2C3E50] block truncate">
+                                  {ord.customer_name || 'Driver Ojol'}
+                                </span>
+                                {renderVerticalOrderItems(ord.items, ord.total_items, `qgrid-${ord.id}`, productSpecById)}
+                              </div>
+
+                              <div className="w-full h-1.5 rounded-full bg-[#EDE8DF] overflow-hidden">
+                                <div
+                                  style={{ width: `${progressPct}%` }}
+                                  className={`h-full rounded-full transition-all duration-300 ${
+                                    isReady ? 'bg-[#2F7D5B]' : 'bg-[#3A6B80]'
+                                  }`}
+                                />
+                              </div>
+                            </div>
+
+                            <div className="pt-3 flex items-center justify-between border-t border-[#EDE8DF] gap-2">
+                              <span className="text-sm sm:text-base font-extrabold text-[#2C3E50] tabular-nums font-heading">
+                                {ord.total_amount != null
+                                  ? formatRupiah(ord.total_amount)
+                                  : `${ord.total_items} pack`}
+                              </span>
+                              {actionBtn}
+                            </div>
+                          </motion.div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1371,26 +1716,26 @@ export default function POSView() {
       {activeTab === 'HISTORY' && (
         <div className="space-y-4">
           {/* Stat Cards */}
-          <div className={`grid ${canViewRevenue ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'} gap-2.5 sm:gap-3 text-center bg-white border border-[#EDE8DF] rounded-2xl p-3 sm:p-4 shadow-2xs`}>
+          <div className={`grid ${canViewRevenue ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'} gap-3`}>
             {canViewRevenue && (
-              <div className="col-span-2 sm:col-span-1 bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 shadow-2xs">
-                <span className="text-[11px] text-[#556575] block font-semibold">Omzet Hari Ini</span>
-                <span className="text-lg sm:text-2xl font-extrabold text-[#2F7D5B] tabular-nums block my-0.5 font-heading">
+              <div className="col-span-2 sm:col-span-1 bg-white border border-[#EDE8DF] rounded-2xl p-4 shadow-2xs">
+                <span className="text-xs text-[#556575] block font-medium">Omzet hari ini</span>
+                <span className="text-xl sm:text-2xl font-semibold text-[#2F7D5B] tabular-nums block mt-1 font-heading">
                   {formatRupiah(dailySummary?.total_revenue || 0)}
                 </span>
               </div>
             )}
 
-            <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 shadow-2xs">
-              <span className="text-[11px] text-[#556575] block font-semibold">Terjual Hari Ini</span>
-              <span className="text-lg sm:text-2xl font-extrabold text-[#2C3E50] tabular-nums block my-0.5 font-heading">
+            <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 shadow-2xs">
+              <span className="text-xs text-[#556575] block font-medium">Terjual hari ini</span>
+              <span className="text-xl sm:text-2xl font-semibold text-[#2C3E50] tabular-nums block mt-1 font-heading">
                 {dailySummary?.total_packs_sold || 0} pack
               </span>
             </div>
 
-            <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 shadow-2xs">
-              <span className="text-[11px] text-[#556575] block font-semibold">Transaksi Hari Ini</span>
-              <span className="text-lg sm:text-2xl font-extrabold text-[#3A6B80] tabular-nums block my-0.5 font-heading">
+            <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 shadow-2xs">
+              <span className="text-xs text-[#556575] block font-medium">Transaksi hari ini</span>
+              <span className="text-xl sm:text-2xl font-semibold text-[#3A6B80] tabular-nums block mt-1 font-heading">
                 {dailySummary?.total_transactions || 0}
               </span>
             </div>
@@ -1425,30 +1770,70 @@ export default function POSView() {
             </div>
           )}
 
-          {/* Search History & Unduh Excel */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-[#6B7B8D] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchHistory}
-                onChange={(e) => setSearchHistory(e.target.value)}
-                aria-label="Cari riwayat transaksi"
-                placeholder="Cari order, pembeli, atau channel..."
-                className="w-full h-11 bg-white rounded-xl pl-10 pr-3 text-xs sm:text-sm border border-[#EDE8DF] text-[#2C3E50] focus:outline-none focus:border-[#3A6B80] shadow-2xs"
-              />
+          {/* Search History, Filter Icon Button & Unduh Excel */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-4 h-4 text-[#6B7B8D] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchHistory}
+                  onChange={(e) => setSearchHistory(e.target.value)}
+                  aria-label="Cari riwayat transaksi"
+                  placeholder="Cari order, pembeli, atau channel..."
+                  className="w-full h-11 bg-white rounded-xl pl-10 pr-3 text-xs sm:text-sm border border-[#EDE8DF] text-[#2C3E50] focus:outline-none focus:border-[#3A6B80] shadow-2xs"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsHistoryFilterOpen((v) => !v)}
+                aria-label="Filter transaksi"
+                aria-expanded={isHistoryFilterOpen}
+                title="Filter transaksi"
+                className={`relative w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer transition-colors shadow-2xs ${
+                  isHistoryFilterActive || isHistoryFilterOpen
+                    ? 'bg-[#EEF5F9] border-[#4685ac] text-[#4685ac]'
+                    : 'bg-white border-[#EDE8DF] text-[#556575] hover:text-[#2C3E50] hover:bg-[#F5F1EB]'
+                }`}
+              >
+                <Filter className="w-4 h-4" aria-hidden="true" />
+                {isHistoryFilterActive && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#4685ac] absolute top-2 right-2"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportHistoryExcel}
+                disabled={isLoadingHistory || filteredHistoryOrders.length === 0}
+                aria-label="Unduh Excel"
+                title="Unduh Excel"
+                className="h-11 px-3.5 sm:px-4 bg-[#2F7D5B] hover:bg-[#256348] active:bg-[#1E523B] border border-[#2F7D5B] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs"
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span>Unduh Excel</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleExportHistoryExcel}
-              disabled={isLoadingHistory || filteredHistoryOrders.length === 0}
-              aria-label="Unduh Excel"
-              title="Unduh Excel"
-              className="h-11 px-3.5 sm:px-4 bg-[#2F7D5B] hover:bg-[#256348] active:bg-[#1E523B] border border-[#2F7D5B] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs"
-            >
-              <FileSpreadsheet className="w-4 h-4 shrink-0" />
-              <span>Unduh Excel</span>
-            </button>
+
+            {/* Ringkasan Filter Aktif */}
+            {isHistoryFilterActive && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#EEF5F9] border border-[#D1E3ED] text-xs">
+                <span className="text-[#2E596B] font-medium truncate">
+                  {buildHistoryFilterSummary()} · {filteredHistoryOrders.length} transaksi
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetHistoryFilter}
+                  className="text-[#B42318] font-bold hover:underline shrink-0 cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
           </div>
 
           {/* List Riwayat Transaksi */}
@@ -1458,36 +1843,7 @@ export default function POSView() {
                 Transaksi Selesai
               </span>
 
-              <div className="inline-flex items-center bg-white border border-[#EDE8DF] rounded-xl p-1 gap-1 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setHistoryViewMode('LIST')}
-                  aria-label="Tampilan list"
-                  aria-pressed={historyViewMode === 'LIST'}
-                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
-                    historyViewMode === 'LIST'
-                      ? 'bg-[#2C3E50] text-white'
-                      : 'text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB]'
-                  }`}
-                >
-                  <List className="w-3.5 h-3.5" />
-                  <span>List</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHistoryViewMode('GRID')}
-                  aria-label="Tampilan grid"
-                  aria-pressed={historyViewMode === 'GRID'}
-                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
-                    historyViewMode === 'GRID'
-                      ? 'bg-[#2C3E50] text-white'
-                      : 'text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB]'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>Grid</span>
-                </button>
-              </div>
+              {renderViewModeToggle(historyViewMode, setHistoryViewMode)}
             </div>
 
             {isLoadingHistory ? (
@@ -1502,11 +1858,11 @@ export default function POSView() {
                   <div key={group.key} className="space-y-2.5">
                     {/* Pembatas Tanggal */}
                     <div className="flex items-center gap-3 px-1">
-                      <span className="text-xs font-extrabold text-[#2C3E50] uppercase tracking-wider shrink-0">
+                      <span className="text-xs font-semibold text-[#2C3E50] shrink-0">
                         {group.label}
                       </span>
                       <div className="h-px flex-1 bg-[#E4DDD2]" />
-                      <span className="text-[11px] font-semibold text-[#6B7B8D] tabular-nums shrink-0">
+                      <span className="text-xs font-medium text-[#556575] tabular-nums shrink-0">
                         {group.orders.length} transaksi
                       </span>
                     </div>
@@ -1522,7 +1878,7 @@ export default function POSView() {
                         const orderItemsList = ord.items || []
                         const orderTime = formatOrderTimeOnly(ord.completed_at || ord.created_at)
                         const amountNode = ord.total_amount != null ? (
-                          <span className="text-base sm:text-lg font-extrabold text-[#2C3E50] tabular-nums font-heading leading-tight">
+                          <span className="text-base sm:text-lg font-semibold text-[#2C3E50] tabular-nums font-heading leading-tight">
                             {formatRupiah(ord.total_amount)}
                           </span>
                         ) : (
@@ -1555,7 +1911,7 @@ export default function POSView() {
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[#FAF8F4] text-[#556575] border border-[#EDE8DF] shrink-0">
+                                    <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 ${getChannelTheme(ord.channel).badgeClass}`}>
                                       {ord.channel}
                                     </span>
                                     <span className="text-[11px] font-bold text-[#6B7B8D] font-mono truncate">
@@ -1566,7 +1922,7 @@ export default function POSView() {
 
                                 {/* Daftar Barang Vertikal (Ke bawah) */}
                                 <div className="md:col-span-5 space-y-1.5 min-w-0">
-                                  {renderVerticalOrderItems(orderItemsList, ord.total_items, ord.id)}
+                                  {renderVerticalOrderItems(orderItemsList, ord.total_items, ord.id, productSpecById)}
                                   <span className="text-[11px] text-[#6B7B8D] block truncate pt-0.5">
                                     {ord.customer_name || 'Walk-in'} · Kasir: {ord.cashier_name || 'Kasir'}
                                   </span>
@@ -1608,7 +1964,7 @@ export default function POSView() {
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#F5F1EB] text-[#2C3E50] border border-[#EDE8DF]">
+                                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${getChannelTheme(ord.channel).badgeClass}`}>
                                     {ord.channel}
                                   </span>
                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#EEF5F9] text-[#3A6B80] border border-[#D1E4EF]">
@@ -1627,7 +1983,7 @@ export default function POSView() {
                               <span className="text-[11px] font-mono font-semibold text-[#6B7B8D] block truncate">
                                 #{ord.order_no}
                               </span>
-                              {renderVerticalOrderItems(orderItemsList, ord.total_items, `${ord.id}-grid`)}
+                              {renderVerticalOrderItems(orderItemsList, ord.total_items, `${ord.id}-grid`, productSpecById)}
                             </div>
 
                             {/* Baris 3: Pelanggan, Kasir & Aksi Struk */}
@@ -1660,6 +2016,7 @@ export default function POSView() {
         isOpen={isNewOjolModalOpen}
         onClose={() => setIsNewOjolModalOpen(false)}
         products={products}
+        inventoryStock={inventoryStock}
         onSubmit={handleCreateOjolOrder}
       />
 
@@ -1736,6 +2093,177 @@ export default function POSView() {
         storeAddress={paymentSettings.store_address}
         storePhone={paymentSettings.store_phone}
       />
+
+      {/* 6. Modal Overlay Filter Omzet / Riwayat (Gaya Supplier PPIC) */}
+      <Modal
+        isOpen={isHistoryFilterOpen}
+        onClose={() => setIsHistoryFilterOpen(false)}
+        title="Filter riwayat transaksi"
+        subtitle="Atur kriteria data yang ditampilkan & diunduh"
+        size="sm"
+      >
+        <div className="space-y-4">
+          {/* Rentang Waktu */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[#2C3E50] block">
+              Rentang waktu
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { id: 'ALL', label: 'Semua Waktu' },
+                { id: 'TODAY', label: 'Hari Ini' },
+                { id: 'YESTERDAY', label: 'Kemarin' },
+                { id: 'LAST_7_DAYS', label: '7 Hari Terakhir' },
+                { id: 'CUSTOM', label: 'Pilih Tanggal' },
+                { id: 'RANGE', label: 'Rentang Tanggal' }
+              ].map((opt) => {
+                const isSelected = historyDateFilter === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHistoryDateFilter(opt.id)}
+                    className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
+                      isSelected
+                        ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
+                        : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            {historyDateFilter === 'CUSTOM' && (
+              <div className="pt-2 space-y-1">
+                <label className="text-[11px] font-semibold text-[#6B7B8D] block">
+                  Pilih tanggal:
+                </label>
+                <input
+                  type="date"
+                  value={historyCustomDate}
+                  onChange={(e) => setHistoryCustomDate(e.target.value)}
+                  aria-label="Pilih tanggal transaksi"
+                  className="w-full h-10 px-3 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:border-[#4685ac] shadow-2xs cursor-pointer"
+                />
+              </div>
+            )}
+
+            {historyDateFilter === 'RANGE' && (
+              <div className="pt-2 grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-semibold text-[#6B7B8D] block mb-1">
+                    Dari
+                  </label>
+                  <input
+                    type="date"
+                    value={historyRangeStart}
+                    onChange={(e) => setHistoryRangeStart(e.target.value)}
+                    aria-label="Tanggal mulai"
+                    className="w-full h-10 px-2.5 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:border-[#4685ac] shadow-2xs cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-[#6B7B8D] block mb-1">
+                    Sampai
+                  </label>
+                  <input
+                    type="date"
+                    value={historyRangeEnd}
+                    onChange={(e) => setHistoryRangeEnd(e.target.value)}
+                    aria-label="Tanggal selesai"
+                    className="w-full h-10 px-2.5 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:border-[#4685ac] shadow-2xs cursor-pointer"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Channel */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[#2C3E50] block">
+              Channel transaksi
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { id: 'ALL', label: 'Semua Channel' },
+                { id: 'OFFLINE', label: 'Offline / Kasir' },
+                { id: 'SHOPEEFOOD', label: 'ShopeeFood' },
+                { id: 'GRABFOOD', label: 'GrabFood' },
+                { id: 'GOFOOD', label: 'GoFood' },
+                { id: 'WEBSITE', label: 'Website' }
+              ].map((opt) => {
+                const isSelected = historyChannelFilter === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHistoryChannelFilter(opt.id)}
+                    className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
+                      isSelected
+                        ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
+                        : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Metode Bayar */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-[#2C3E50] block">
+              Metode pembayaran
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {[
+                { id: 'ALL', label: 'Semua Metode' },
+                { id: 'CASH', label: 'Tunai (Cash)' },
+                { id: 'QRIS', label: 'QRIS' },
+                { id: 'TRANSFER', label: 'Transfer' },
+                { id: 'EXTERNAL_PAID', label: 'Ojol / Web' }
+              ].map((opt) => {
+                const isSelected = historyPaymentFilter === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHistoryPaymentFilter(opt.id)}
+                    className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
+                      isSelected
+                        ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
+                        : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Tombol Aksi Modal */}
+          <div className="flex items-center justify-between pt-3 border-t border-[#EDE8DF] gap-2">
+            <button
+              type="button"
+              onClick={handleResetHistoryFilter}
+              className="min-h-[44px] px-3 py-2 text-xs font-semibold text-[#6B7B8D] hover:text-[#2C3E50] cursor-pointer transition rounded-xl"
+            >
+              Reset default
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsHistoryFilterOpen(false)}
+              className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-[#4685ac] text-white hover:bg-[#3A6B80] cursor-pointer shadow-xs transition active:scale-95"
+            >
+              Selesai
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

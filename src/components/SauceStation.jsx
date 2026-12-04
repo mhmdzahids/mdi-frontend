@@ -232,21 +232,21 @@ export default function SauceStation() {
   }
 
   return (
-    <div className="space-y-3.5 pb-24">
-      {/* 1. Status Harian & Scan Out ke Finishing */}
-      <div className="space-y-3">
-        <Card className="border-[#EDE8DF] bg-white shadow-2xs min-h-[var(--size-hero-card,96px)] flex flex-col justify-center">
+    <>
+    <div className="pb-24 md:pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Kolom Kiri (Desktop): Status Saos Siap Kirim + Tombol Scan */}
+      <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+        <Card className="border-[#EDE8DF] bg-white shadow-2xs min-h-[88px] flex flex-col justify-center">
           <CardContent className="p-4 text-center space-y-1">
-            <span className="text-xs text-[#6B7B8D] font-medium block">
+            <span className="text-xs text-[#556575] font-medium block">
               Saos siap kirim ke finishing
             </span>
-            <span className="text-3xl font-bold tabular-nums text-[#2C3E50] block">
-              {readySauces.length} <span className="text-base font-normal text-[#6B7B8D]">bal</span>
+            <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-[#2C3E50] block">
+              {readySauces.length} <span className="text-sm font-normal text-[#556575]">bal</span>
             </span>
           </CardContent>
         </Card>
 
-        {/* Tombol Scan In dan Scan Out Terpadu */}
         <ScanActionBar
           stationId="SAUCE_STATION"
           stationName="Saos Dimsum"
@@ -261,7 +261,10 @@ export default function SauceStation() {
               : undefined
           }
         />
+      </div>
 
+      {/* Kolom Kanan (Desktop): Switch Tab & Daftar Saos / Bahan Baku */}
+      <div className="lg:col-span-7 space-y-3.5 min-w-0">
         {/* Switch Tab Bal Saos & Bahan Baku */}
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           {[
@@ -272,7 +275,7 @@ export default function SauceStation() {
               key={tab.id}
               type="button"
               onClick={() => setActiveSauceTab(tab.id)}
-              className={`px-4 py-2 text-xs rounded-xl border font-bold transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 ${
+              className={`px-4 py-2 text-xs rounded-xl border font-semibold transition-colors cursor-pointer active:scale-[0.98] flex items-center gap-1.5 ${
                 activeSauceTab === tab.id
                   ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
                   : 'bg-white text-[#2C3E50] border-[#EDE8DF] hover:bg-[#EDE8DF]'
@@ -281,8 +284,8 @@ export default function SauceStation() {
               <span>{tab.label}</span>
               {tab.badgeCount > 0 && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
-                    activeSauceTab === tab.id ? 'bg-white text-[#4685ac]' : 'bg-[#d4a340] text-white'
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold tabular-nums ${
+                    activeSauceTab === tab.id ? 'bg-white text-[#3A6B80]' : 'bg-[#8F6A16] text-white'
                   }`}
                 >
                   {tab.badgeCount}
@@ -295,7 +298,7 @@ export default function SauceStation() {
         {activeSauceTab === 'BAL' && incomingTransitLots.length > 0 && (
           <div className="bg-[#FAF4E6] border border-[#F3E5C1] rounded-xl p-3 sm:p-3.5 space-y-2.5 shadow-2xs">
             <div className="border-b border-[#F3E5C1] pb-2">
-              <span className="text-xs font-bold text-[#A8862E] block">
+              <span className="text-xs font-semibold text-[#8F6A16] block">
                 Ada {incomingTransitLots.length} kiriman saos dalam pengiriman
               </span>
             </div>
@@ -306,10 +309,10 @@ export default function SauceStation() {
                   className="bg-white border border-[#F3E5C1] rounded-xl p-2.5 sm:p-3 flex items-center justify-between text-xs shadow-2xs"
                 >
                   <div className="min-w-0 pr-2">
-                    <span className="font-mono font-bold text-[#2C3E50] text-sm block">
+                    <span className="font-mono font-semibold text-[#2C3E50] text-sm block">
                       {s.lotCode}
                     </span>
-                    <span className="text-[11px] text-[#6B7B8D] block">
+                    <span className="text-[11px] text-[#556575] block">
                       {s.typeName || 'Saos'} · {s.balQty || 1} bal
                     </span>
                   </div>
@@ -321,10 +324,10 @@ export default function SauceStation() {
                         title: `Scan In ${s.lotCode}`
                       })
                     }
-                    className="h-8 px-3 rounded-xl bg-[#d4a340] hover:bg-[#c29334] active:bg-[#b08328] text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer active:scale-95 shrink-0"
+                    className="h-8 px-3 rounded-xl bg-[#8F6A16] hover:bg-[#7A5912] active:bg-[#664A0E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] shrink-0"
                     title={`Scan in lot ${s.lotCode}`}
                   >
-                    <ScanIcon className="w-3.5 h-3.5 text-white stroke-[2.2]" />
+                    <ScanIcon className="w-3.5 h-3.5 text-white stroke-[1.75]" />
                     <span>Scan in</span>
                   </button>
                 </div>
@@ -332,7 +335,6 @@ export default function SauceStation() {
             </div>
           </div>
         )}
-      </div>
 
       {activeSauceTab === 'BAL' ? (
         <>
@@ -668,6 +670,8 @@ export default function SauceStation() {
           </Card>
         </div>
       )}
+      </div>
+    </div>
 
       {/* Modal Pemakaian Bahan Baku (3-Metrik) */}
       <Modal
@@ -766,6 +770,6 @@ export default function SauceStation() {
           </div>
         )}
       </Modal>
-    </div>
+    </>
   )
 }

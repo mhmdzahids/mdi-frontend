@@ -399,7 +399,7 @@ export default function PpicDailySummaryView() {
   )
 
   return (
-    <div ref={containerRef} className="w-full max-w-4xl mx-auto space-y-5 font-sans pb-28">
+    <div ref={containerRef} className="w-full space-y-5 font-sans pb-28">
       {feedback && (
         <div
           className={`p-3.5 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-between ${feedback.type === 'success'
@@ -419,48 +419,55 @@ export default function PpicDailySummaryView() {
       )}
 
       {/* Toolbar Filter Tanggal & Periode */}
-      <div className="bg-white border border-[#EDE8DF] rounded-3xl p-3 sm:p-4 shadow-xs space-y-3">
-        <div className="flex items-stretch gap-1.5 p-1 bg-[#F5F1EB] rounded-2xl w-full overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => applyPreset('today')}
-            className={`flex-1 sm:flex-none min-h-[42px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'today'
-              ? 'bg-white text-[#2C3E50] shadow-xs'
-              : 'text-[#6B7B8D] hover:text-[#2C3E50]'
-              }`}
-          >
-            Hari Ini
-          </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('yesterday')}
-            className={`flex-1 sm:flex-none min-h-[42px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'yesterday'
-              ? 'bg-white text-[#2C3E50] shadow-xs'
-              : 'text-[#6B7B8D] hover:text-[#2C3E50]'
-              }`}
-          >
-            Kemarin
-          </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('single')}
-            className={`flex-1 sm:flex-none min-h-[42px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'single'
-              ? 'bg-white text-[#2C3E50] shadow-xs'
-              : 'text-[#6B7B8D] hover:text-[#2C3E50]'
-              }`}
-          >
-            Pilih Tanggal
-          </button>
-          <button
-            type="button"
-            onClick={() => applyPreset('range')}
-            className={`flex-1 sm:flex-none min-h-[42px] px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'range'
-              ? 'bg-white text-[#2C3E50] shadow-xs'
-              : 'text-[#6B7B8D] hover:text-[#2C3E50]'
-              }`}
-          >
-            Rentang Tanggal
-          </button>
+      <div className="bg-white border border-[#EDE8DF] rounded-2xl p-3 sm:p-4 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-stretch gap-1 p-1 bg-[#F5F1EB] rounded-xl w-full sm:w-auto overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => applyPreset('today')}
+              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'today'
+                ? 'bg-white text-[#2C3E50] shadow-2xs'
+                : 'text-[#556575] hover:text-[#2C3E50]'
+                }`}
+            >
+              Hari ini
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('yesterday')}
+              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'yesterday'
+                ? 'bg-white text-[#2C3E50] shadow-2xs'
+                : 'text-[#556575] hover:text-[#2C3E50]'
+                }`}
+            >
+              Kemarin
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('single')}
+              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'single'
+                ? 'bg-white text-[#2C3E50] shadow-2xs'
+                : 'text-[#556575] hover:text-[#2C3E50]'
+                }`}
+            >
+              Pilih tanggal
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('range')}
+              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'range'
+                ? 'bg-white text-[#2C3E50] shadow-2xs'
+                : 'text-[#556575] hover:text-[#2C3E50]'
+                }`}
+            >
+              Rentang tanggal
+            </button>
+          </div>
+          {dailyRecapData?.date && (
+            <span className="text-xs text-[#556575] tabular-nums px-1">
+              Periode: {dailyRecapData.date}
+            </span>
+          )}
         </div>
 
         {/* Input Tanggal Tunggal */}
@@ -529,46 +536,53 @@ export default function PpicDailySummaryView() {
         </div>
       ) : (
         <>
-          {/* Ringkasan Ringkas */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-4 rounded-3xl bg-white border border-[#EDE8DF] shadow-xs">
-              <div className="text-[11px] font-bold text-[#6B7B8D] uppercase tracking-wider">
-                Target Gilingan
+          {/* Ringkasan Ringkas: Varied KPI Strip (Hero Realisasi + 3 Metrik Sekunder) */}
+          <div className="grid grid-cols-2 lg:grid-cols-12 gap-3 items-stretch">
+            <div className="col-span-2 lg:col-span-5 p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#556575]">Barcode lot terbit</span>
+                <span className="text-xs font-medium text-[#3A6B80] tabular-nums">
+                  {dailyRecapData?.target_gilingan ? `Target ${dailyRecapData.target_gilingan} gil` : 'Semua divisi'}
+                </span>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-[#2C3E50] mt-1">
-                {dailyRecapData?.target_gilingan || 0}
+              <div className="mt-2 flex items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-[#3A6B80] leading-none">
+                  {totalLots}
+                </span>
+                <span className="text-xs text-[#556575]">total lot terbit hari ini</span>
               </div>
-              <div className="text-[11px] text-[#6B7B8D] mt-0.5">Target shift</div>
             </div>
 
-            <div className="p-4 rounded-3xl bg-white border border-[#EDE8DF] shadow-xs">
-              <div className="text-[11px] font-bold text-[#6B7B8D] uppercase tracking-wider">
-                Barcode Terbit
+            <div className="col-span-2 lg:col-span-7 grid grid-cols-3 gap-3">
+              <div className="p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+                <div className="text-xs font-medium text-[#556575]">
+                  Target gilingan
+                </div>
+                <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#2C3E50] mt-2">
+                  {dailyRecapData?.target_gilingan || 0}
+                </div>
+                <div className="text-xs text-[#556575] mt-0.5">Target shift</div>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-[#4685ac] mt-1">
-                {totalLots}
-              </div>
-              <div className="text-[11px] text-[#6B7B8D] mt-0.5">Total lot terbit</div>
-            </div>
 
-            <div className="p-4 rounded-3xl bg-white border border-[#EDE8DF] shadow-xs">
-              <div className="text-[11px] font-bold text-[#6B7B8D] uppercase tracking-wider">
-                Total Reject
+              <div className="p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+                <div className="text-xs font-medium text-[#556575]">
+                  Total reject
+                </div>
+                <div className={`text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${totalReject > 0 ? 'text-[#D32F2F]' : 'text-[#2C3E50]'}`}>
+                  {totalReject}
+                </div>
+                <div className="text-xs text-[#556575] mt-0.5">Semua stasiun</div>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-[#D32F2F] mt-1">
-                {totalReject}
-              </div>
-              <div className="text-[11px] text-[#6B7B8D] mt-0.5">Semua stasiun</div>
-            </div>
 
-            <div className="p-4 rounded-3xl bg-white border border-[#EDE8DF] shadow-xs">
-              <div className="text-[11px] font-bold text-[#6B7B8D] uppercase tracking-wider">
-                Barang Masuk
+              <div className="p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+                <div className="text-xs font-medium text-[#556575]">
+                  Barang masuk
+                </div>
+                <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#3A6B80] mt-2">
+                  {dailyRecapData?.supplier_inbound?.length || 0}
+                </div>
+                <div className="text-xs text-[#556575] mt-0.5">Inbound supplier</div>
               </div>
-              <div className="text-xl sm:text-2xl font-black text-[#3A6B80] mt-1">
-                {dailyRecapData?.supplier_inbound?.length || 0}
-              </div>
-              <div className="text-[11px] text-[#6B7B8D] mt-0.5">Inbound supplier</div>
             </div>
           </div>
 
@@ -629,8 +643,142 @@ export default function PpicDailySummaryView() {
                 role="tabpanel"
                 id="panel-produksi"
                 aria-labelledby="tab-produksi"
-                className="space-y-4"
               >
+                {/* Tabel Operasional Desktop (lg+) */}
+                <div className="hidden lg:block bg-white border border-[#EDE8DF] rounded-2xl shadow-2xs overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
+                          <th className="py-3 px-4">Divisi</th>
+                          <th className="py-3 px-4 text-right">Target / Diterima</th>
+                          <th className="py-3 px-4 text-right">Realisasi / Audit</th>
+                          <th className="py-3 px-4 text-right">Sisa QR / Selisih</th>
+                          <th className="py-3 px-4 text-right">Batal / Reject</th>
+                          <th className="py-3 px-4">Catatan</th>
+                          <th className="py-3 px-4 text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EDE8DF]">
+                        {DIVISION_CONFIG.map((divConfig) => {
+                          const divData = divisions[divConfig.id] || {}
+                          const hasDiffOfficer = Boolean(divData.updated_by && divData.updated_by !== primaryOfficer)
+                          const canOpenStation = canAccess(divConfig.perm, currentUser, isDevMode)
+                          const handleStationClick = () => {
+                            if (!canOpenStation) return
+                            if (divConfig.stage === 'PROD_2') {
+                              navigateToRoute({ stage: 'PROD_2', prod2Tab: divConfig.prod2Tab })
+                            } else {
+                              navigateToRoute({ stage: 'PROD_1', station: divConfig.station })
+                            }
+                          }
+
+                          const colTarget = divConfig.id === 'CETAK'
+                            ? `${divData.adonan_received_count || 0} gil adonan`
+                            : divConfig.id === 'PACKING'
+                            ? `${divData.target_pack || 0} pack`
+                            : `${divData.total_lots || 0} ${divConfig.unitLabel || 'lot'}`
+
+                          const colDone = divConfig.id === 'CETAK'
+                            ? `${divData.kulit_received_count || 0} bal kulit`
+                            : divConfig.id === 'PACKING'
+                            ? `${divData.scan_pack || 0} scan · ${divData.sales_pack || 0} audit`
+                            : `${divData.completed_count || 0} ${divConfig.unitLabel || 'lot'}`
+
+                          const remainingVal = divConfig.id === 'PACKING'
+                            ? `${divData.printed_count || 0} QR · selisih ${(divData.selisih_sales || 0) > 0 ? `+${divData.selisih_sales}` : (divData.selisih_sales || 0)}`
+                            : divConfig.id === 'CETAK'
+                            ? '-'
+                            : `${divData.printed_count || 0} ${divConfig.unitLabel || 'lot'}`
+
+                          const voidVal = divConfig.id === 'CETAK' || divConfig.id === 'PACKING'
+                            ? `${divData.reject_count || 0} reject`
+                            : `${divData.void_count || 0} void${(divData.reject_count || 0) > 0 ? ` · ${divData.reject_count} reject` : ''}`
+
+                          const hasRemainingQr = (divData.printed_count || 0) > 0 && !isHistorical
+
+                          return (
+                            <tr key={divConfig.id} className="hover:bg-[#FAF8F4]/70 transition-colors">
+                              <td className="py-3.5 px-4 align-middle">
+                                <div className="flex items-center gap-2">
+                                  {canOpenStation ? (
+                                    <button
+                                      type="button"
+                                      onClick={handleStationClick}
+                                      className="font-semibold text-[#2C3E50] hover:text-[#3A6B80] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                    >
+                                      <span>{divConfig.name}</span>
+                                      <ChevronRight className="w-3.5 h-3.5 text-[#556575]" />
+                                    </button>
+                                  ) : (
+                                    <span className="font-semibold text-[#2C3E50]">{divConfig.name}</span>
+                                  )}
+                                  {hasDiffOfficer && (
+                                    <span className="text-[11px] text-[#556575] bg-[#F5F1EB] px-2 py-0.5 rounded-md border border-[#EDE8DF]">
+                                      {divData.updated_by}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums text-[#2C3E50] font-medium align-middle">
+                                {colTarget}
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums text-[#216347] font-medium align-middle">
+                                {colDone}
+                              </td>
+                              <td className={`py-3.5 px-4 text-right tabular-nums font-medium align-middle ${(divData.printed_count || 0) > 0 ? 'text-[#8F6A16]' : 'text-[#556575]'}`}>
+                                {remainingVal}
+                              </td>
+                              <td className={`py-3.5 px-4 text-right tabular-nums font-medium align-middle ${((divData.void_count || 0) > 0 || (divData.reject_count || 0) > 0) ? 'text-[#D32F2F]' : 'text-[#556575]'}`}>
+                                {voidVal}
+                              </td>
+                              <td className="py-3.5 px-4 max-w-[220px] align-middle">
+                                {divData.reject_notes || divData.operational_notes ? (
+                                  <p className="text-[11px] text-[#556575] line-clamp-2 m-0">
+                                    {divData.reject_notes || divData.operational_notes}
+                                  </p>
+                                ) : (
+                                  <span className="text-[11px] text-[#8C9BA8]">-</span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-right align-middle">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  {hasRemainingQr && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openVoidModal(divConfig, divData)}
+                                      className="h-8 px-2.5 bg-[#8F6A16] hover:bg-[#7A5912] text-white text-[11px] font-semibold rounded-lg cursor-pointer transition-colors whitespace-nowrap"
+                                    >
+                                      Batalkan {divData.printed_count} QR
+                                    </button>
+                                  )}
+                                  {isHistorical ? (
+                                    <span className="p-1.5 text-[#556575]/60 inline-flex" title="Arsip Riwayat">
+                                      <Lock className="w-4 h-4" />
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditModal(divConfig)}
+                                      aria-label={`Catat reject & kendala ${divConfig.name}`}
+                                      title="Catat reject & kendala"
+                                      className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-[#3A6B80] hover:bg-[#EEF5F9] cursor-pointer transition-colors"
+                                    >
+                                      <SquarePen className="w-4 h-4" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Kartu Responsif Mobile & Tablet (< lg) */}
+                <div className="grid grid-cols-1 gap-3 items-start lg:hidden">
                 {DIVISION_CONFIG.map((divConfig) => {
                   const divData = divisions[divConfig.id] || {}
                   const hasDiffOfficer = Boolean(divData.updated_by && divData.updated_by !== primaryOfficer)
@@ -697,7 +845,7 @@ export default function PpicDailySummaryView() {
                               }}
                               aria-label="Catat Reject & Kendala"
                               title="Catat Reject & Kendala"
-                              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-brand-blue hover:text-brand-blue-dark hover:bg-bg-cream active:scale-95 transition-all cursor-pointer focus-visible:outline-none"
+                              className="min-w-11 min-h-11 flex items-center justify-center rounded-xl text-brand-blue hover:text-brand-blue-dark hover:bg-bg-cream active:scale-95 transition-colors cursor-pointer focus-visible:outline-none"
                             >
                               <SquarePen className="w-5 h-5" />
                             </button>
@@ -709,8 +857,8 @@ export default function PpicDailySummaryView() {
                       {divConfig.id === 'CETAK' ? (
                         <div className="grid grid-cols-2 gap-3 px-4 py-3">
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                              Adonan Diterima
+                            <div className="text-xs text-text-secondary leading-tight truncate">
+                              Adonan diterima
                             </div>
                             <div className="text-lg font-semibold text-text-primary tabular-nums mt-0.5">
                               {divData.adonan_received_count || 0} <span className="text-xs font-normal text-text-secondary">gilingan</span>
@@ -718,8 +866,8 @@ export default function PpicDailySummaryView() {
                           </div>
 
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                              Kulit Diterima
+                            <div className="text-xs text-text-secondary leading-tight truncate">
+                              Kulit diterima
                             </div>
                             <div className="text-lg font-semibold text-text-primary tabular-nums mt-0.5">
                               {divData.kulit_received_count || 0} <span className="text-xs font-normal text-text-secondary">bal</span>
@@ -729,8 +877,8 @@ export default function PpicDailySummaryView() {
                       ) : divConfig.id === 'PACKING' ? (
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3">
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                              Target Rencana
+                            <div className="text-xs text-text-secondary leading-tight truncate">
+                              Target rencana
                             </div>
                             <div className="text-lg font-semibold text-text-primary tabular-nums mt-0.5">
                               {divData.target_pack || 0} <span className="text-xs font-normal text-text-secondary">pack</span>
@@ -738,8 +886,8 @@ export default function PpicDailySummaryView() {
                           </div>
 
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                              Sudah Scan (Packing)
+                            <div className="text-xs text-text-secondary leading-tight truncate">
+                              Sudah scan (Packing)
                             </div>
                             <div className="text-lg font-semibold text-brand-blue-dark tabular-nums mt-0.5">
                               {divData.scan_pack || 0} <span className="text-xs font-normal text-text-secondary">pack</span>
@@ -747,8 +895,8 @@ export default function PpicDailySummaryView() {
                           </div>
 
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                              Audit Penjualan
+                            <div className="text-xs text-text-secondary leading-tight truncate">
+                              Audit penjualan
                             </div>
                             <div className="text-lg font-semibold text-brand-green-dark tabular-nums mt-0.5">
                               {divData.sales_pack || 0} <span className="text-xs font-normal text-text-secondary">pack</span>
@@ -756,7 +904,7 @@ export default function PpicDailySummaryView() {
                           </div>
 
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
+                            <div className="text-xs text-text-secondary leading-tight truncate">
                               Selisih (Audit)
                             </div>
                             <div className={`text-lg font-semibold tabular-nums mt-0.5 ${
@@ -773,7 +921,7 @@ export default function PpicDailySummaryView() {
                       ) : (
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3">
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
+                            <div className="text-xs text-text-secondary leading-tight truncate">
                               Target
                             </div>
                             <div className="text-lg font-semibold text-text-primary tabular-nums mt-0.5">
@@ -782,8 +930,8 @@ export default function PpicDailySummaryView() {
                           </div>
 
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                              Realisasi Selesai
+                            <div className="text-xs text-text-secondary leading-tight truncate">
+                              Realisasi selesai
                             </div>
                             <div className="text-lg font-semibold text-brand-green-dark tabular-nums mt-0.5">
                               {divData.completed_count || 0} <span className="text-xs font-normal text-text-secondary">{divConfig.unitLabel || 'lot'}</span>
@@ -791,8 +939,8 @@ export default function PpicDailySummaryView() {
                           </div>
 
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                              Sisa Belum Dibuat
+                            <div className="text-xs text-text-secondary leading-tight truncate">
+                              Sisa belum dibuat
                             </div>
                             <div className={`text-lg font-semibold tabular-nums mt-0.5 ${(divData.printed_count || 0) > 0 ? 'text-amber-600' : 'text-text-secondary'}`}>
                               {divData.printed_count || 0} <span className="text-xs font-normal text-text-secondary">{divConfig.unitLabel || 'lot'}</span>
@@ -800,7 +948,7 @@ export default function PpicDailySummaryView() {
                           </div>
 
                           <div>
-                            <div className="text-xs uppercase text-text-secondary leading-tight truncate">
+                            <div className="text-xs text-text-secondary leading-tight truncate">
                               Batal (VOID)
                             </div>
                             <div className={`text-lg font-semibold tabular-nums mt-0.5 ${(divData.void_count || 0) > 0 ? 'text-brand-red' : 'text-text-secondary'}`}>
@@ -814,7 +962,7 @@ export default function PpicDailySummaryView() {
                       {(divData.printed_count || 0) > 0 && !isHistorical && (
                         <div className="px-4 py-2.5 bg-brand-gold/10 border-t border-brand-gold/30 flex items-center justify-between gap-3 text-xs">
                           <div className="flex items-center gap-2 text-brand-gold-dark font-medium min-w-0">
-                            <span className="w-2 h-2 rounded-full bg-brand-gold-dark animate-pulse shrink-0" />
+                            <span className="w-2 h-2 rounded-full bg-brand-gold-dark shrink-0" />
                             <span className="truncate">
                               Ada <strong>{divData.printed_count} QR</strong> belum dikerjakan (sisa stiker fisik)
                             </span>
@@ -822,9 +970,9 @@ export default function PpicDailySummaryView() {
                           <button
                             type="button"
                             onClick={() => openVoidModal(divConfig, divData)}
-                            className="shrink-0 px-3 py-1.5 bg-brand-gold-dark hover:opacity-90 active:scale-95 text-white font-semibold rounded-lg text-xs shadow-2xs transition-all cursor-pointer flex items-center gap-1.5"
+                            className="shrink-0 px-3 py-1.5 bg-[#8F6A16] hover:bg-[#7A5912] active:scale-[0.98] text-white font-semibold rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1.5"
                           >
-                            <span>Batalkan Sisa QR</span>
+                            <span>Batalkan sisa QR</span>
                           </button>
                         </div>
                       )}
@@ -849,6 +997,7 @@ export default function PpicDailySummaryView() {
                     </div>
                   )
                 })}
+                </div>
               </div>
             )}
 
@@ -881,13 +1030,53 @@ export default function PpicDailySummaryView() {
                   })}
                 </div>
 
-                {/* Daftar Kartu Ringkas Tingkat Pertama Bahan Baku */}
+                {/* Tabel Bahan Baku Desktop (lg+) & Kartu Mobile (< lg) */}
                 {filteredMaterialRecords.length === 0 ? (
                   <div className="py-8 text-center text-xs text-text-secondary bg-white rounded-2xl border border-bg-cream-dark">
                     Belum ada pemakaian
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <>
+                  <div className="hidden lg:block bg-white border border-[#EDE8DF] rounded-2xl shadow-2xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
+                            <th className="py-3 px-4">Nama bahan</th>
+                            <th className="py-3 px-4">Kode lot</th>
+                            <th className="py-3 px-4">Divisi</th>
+                            <th className="py-3 px-4 text-right">Dikirim</th>
+                            <th className="py-3 px-4 text-right">Dipakai</th>
+                            <th className="py-3 px-4 text-right">Sisa</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EDE8DF]">
+                          {filteredMaterialRecords.map((item) => {
+                            const unit = (item.unit || 'kg').toLowerCase()
+                            const initial = Number(item.initial_quantity) || 0
+                            const used = Number(item.quantity_used) || 0
+                            const remaining = (item.remaining_quantity !== undefined && item.remaining_quantity !== null)
+                              ? Number(item.remaining_quantity)
+                              : Math.max(0, initial - used)
+                            return (
+                              <tr key={item.id} className="hover:bg-[#FAF8F4]/70 transition-colors">
+                                <td className="py-3 px-4 font-semibold text-[#2C3E50]">{item.item_name}</td>
+                                <td className="py-3 px-4 font-mono text-[11px] text-[#556575]">{item.lot_qr_code}</td>
+                                <td className="py-3 px-4 text-[#556575]">{item.division_label || item.division}</td>
+                                <td className="py-3 px-4 text-right tabular-nums text-[#2C3E50]">{initial} {unit}</td>
+                                <td className="py-3 px-4 text-right tabular-nums text-[#3A6B80] font-medium">{used} {unit}</td>
+                                <td className="py-3 px-4 text-right tabular-nums font-semibold text-[#2C3E50]">
+                                  {!isNaN(remaining) ? `${remaining} ${unit}` : '-'}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start lg:hidden">
                     {filteredMaterialRecords.map((item) => {
                       const unit = (item.unit || 'kg').toLowerCase()
                       const initial = Number(item.initial_quantity) || 0
@@ -925,7 +1114,7 @@ export default function PpicDailySummaryView() {
                           {/* Grid 3 Kolom ala Kartu Stasiun: DIKIRIM | DIPAKAI | SISA */}
                           <div className={`grid ${hasRemaining ? 'grid-cols-3' : 'grid-cols-2'} gap-3`}>
                             <div>
-                              <div className="text-xs uppercase text-text-secondary leading-tight truncate">
+                              <div className="text-xs text-text-secondary leading-tight truncate">
                                 Dikirim
                               </div>
                               <div className="text-base sm:text-lg font-semibold text-text-primary tabular-nums mt-0.5">
@@ -934,7 +1123,7 @@ export default function PpicDailySummaryView() {
                             </div>
 
                             <div>
-                              <div className="text-xs uppercase text-text-secondary leading-tight truncate">
+                              <div className="text-xs text-text-secondary leading-tight truncate">
                                 Dipakai
                               </div>
                               <div className="text-base sm:text-lg font-semibold text-text-primary tabular-nums mt-0.5">
@@ -944,7 +1133,7 @@ export default function PpicDailySummaryView() {
 
                             {hasRemaining && (
                               <div>
-                                <div className="text-xs uppercase text-text-secondary leading-tight truncate">
+                                <div className="text-xs text-text-secondary leading-tight truncate">
                                   Sisa
                                 </div>
                                 <div className="text-base sm:text-lg font-semibold text-text-primary tabular-nums mt-0.5">
@@ -967,6 +1156,7 @@ export default function PpicDailySummaryView() {
                       )
                     })}
                   </div>
+                  </>
                 )}
               </div>
             )}
@@ -1012,7 +1202,46 @@ export default function PpicDailySummaryView() {
                     Belum ada data stok barang jadi
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <>
+                  <div className="hidden lg:block bg-white border border-[#EDE8DF] rounded-2xl shadow-2xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
+                            <th className="py-3 px-4">Produk</th>
+                            <th className="py-3 px-4">Kemasan</th>
+                            <th className="py-3 px-4 text-right">Menunggu ACC</th>
+                            <th className="py-3 px-4 text-right">Siap jual</th>
+                            <th className="py-3 px-4 text-right">Terjual hari ini</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EDE8DF]">
+                          {inventoryList.map((item) => {
+                            const waitingAcc = Number(item.staged_from_kitchen) || 0
+                            const readyStock = Number(item.verified_sales_stock) || 0
+                            const soldToday = Number(item.sold_today) || 0
+                            return (
+                              <tr key={item.product_id} className="hover:bg-[#FAF8F4]/70 transition-colors">
+                                <td className="py-3 px-4 font-semibold text-[#2C3E50]">{item.product_name}</td>
+                                <td className="py-3 px-4 text-[#556575]">{item.spec || '-'}</td>
+                                <td className={`py-3 px-4 text-right tabular-nums font-semibold ${waitingAcc > 0 ? 'text-[#8F6A16]' : 'text-[#556575]'}`}>
+                                  {waitingAcc} pack
+                                </td>
+                                <td className="py-3 px-4 text-right tabular-nums font-semibold text-[#216347]">
+                                  {readyStock} pack
+                                </td>
+                                <td className="py-3 px-4 text-right tabular-nums font-semibold text-[#3A6B80]">
+                                  {soldToday} pack
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden">
                     {inventoryList.map((item) => {
                       const waitingAcc = Number(item.staged_from_kitchen) || 0
                       const readyStock = Number(item.verified_sales_stock) || 0
@@ -1039,7 +1268,7 @@ export default function PpicDailySummaryView() {
 
                           <div className="grid grid-cols-3 gap-2">
                             <div>
-                              <div className="text-xs uppercase text-text-secondary leading-tight truncate flex items-center gap-1">
+                              <div className="text-xs text-text-secondary leading-tight truncate flex items-center gap-1">
                                 {hasWaiting && (
                                   <span className="w-1.5 h-1.5 rounded-full bg-brand-gold-dark shrink-0" />
                                 )}
@@ -1053,8 +1282,8 @@ export default function PpicDailySummaryView() {
                             </div>
 
                             <div>
-                              <div className="text-xs uppercase text-text-secondary leading-tight truncate">
-                                Siap Jual
+                              <div className="text-xs text-text-secondary leading-tight truncate">
+                                Siap jual
                               </div>
                               <div className="text-base sm:text-lg font-semibold text-text-primary tabular-nums mt-0.5">
                                 {readyStock} <span className="text-xs font-normal text-text-secondary">pack</span>
@@ -1062,7 +1291,7 @@ export default function PpicDailySummaryView() {
                             </div>
 
                             <div>
-                              <div className="text-xs uppercase text-text-secondary leading-tight truncate">
+                              <div className="text-xs text-text-secondary leading-tight truncate">
                                 Terjual
                               </div>
                               <div className="text-base sm:text-lg font-semibold text-text-primary tabular-nums mt-0.5">
@@ -1074,6 +1303,7 @@ export default function PpicDailySummaryView() {
                       )
                     })}
                   </div>
+                  </>
                 )}
               </div>
             )}

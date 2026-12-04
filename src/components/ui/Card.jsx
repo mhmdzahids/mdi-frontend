@@ -16,7 +16,7 @@ export function Card({
 
   return (
     <div
-      className={`rounded-2xl transition-all ${variantStyles[variant] || variantStyles.default} ${className}`}
+      className={`rounded-2xl transition-colors duration-150 ease-out ${variantStyles[variant] || variantStyles.default} ${className}`}
       {...props}
     >
       {children}
@@ -27,7 +27,7 @@ export function Card({
 export function CardHeader({ children, className = '', ...props }) {
   return (
     <div
-      className={`px-4 pt-4 pb-2.5 border-b border-[#EDE8DF] flex items-center justify-between gap-2 ${className}`}
+      className={`px-5 pt-4 pb-3 border-b border-[#EDE8DF] flex items-center justify-between gap-2 ${className}`}
       {...props}
     >
       {children}
@@ -38,7 +38,7 @@ export function CardHeader({ children, className = '', ...props }) {
 export function CardTitle({ children, className = '', ...props }) {
   return (
     <h3
-      className={`text-xs font-bold text-[#2C3E50] font-heading tracking-tight ${className}`}
+      className={`text-sm font-semibold text-[#2C3E50] font-heading ${className}`}
       {...props}
     >
       {children}
@@ -49,7 +49,7 @@ export function CardTitle({ children, className = '', ...props }) {
 export function CardDescription({ children, className = '', ...props }) {
   return (
     <p
-      className={`text-[11px] text-[#6B7B8D] font-sans mt-0.5 ${className}`}
+      className={`text-xs text-[#556575] font-sans mt-0.5 ${className}`}
       {...props}
     >
       {children}

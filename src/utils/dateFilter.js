@@ -125,7 +125,18 @@ export function getTodayIndonesian() {
 export function getDayLabel(diff, dateStr) {
   if (diff === 0) return 'Hari Ini'
   if (diff === 1) return 'Kemarin'
-  if (diff === 2) return '2 Hari Lalu'
+  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    const dt = new Date(y, m - 1, d)
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      })
+    }
+  }
   const tglIndo = formatDateToIndonesian(dateStr)
   return tglIndo || `${diff} Hari Lalu`
 }
@@ -203,7 +214,16 @@ export function filterAndSortCustodyLogs(logs, options = {}) {
   const todayDateStr = `${yyyy}-${mm}-${dd}`
   const todayCodeStr = `${yyyy}${mm}${dd}`
 
-  // 1. Filter tanggal (Scope)
+  // 1. Filter tanggal (Scope: TODAY | YESTERDAY | TWO_DAYS | ALL)
+  const maxDays =
+    scope === 'TODAY'
+      ? 0
+      : scope === 'YESTERDAY'
+      ? 1
+      : scope === 'TWO_DAYS'
+      ? 2
+      : 99999
+
   const filtered = logs.filter((log) => {
     if (scope === 'ALL') return true
 
@@ -212,7 +232,10 @@ export function filterAndSortCustodyLogs(logs, options = {}) {
 
     const dateStr = getLotDateString(log)
     if (!dateStr) return true
-    return dateStr === todayDateStr
+    if (dateStr === todayDateStr) return true
+
+    const diff = getDaysDiffFromToday(dateStr)
+    return diff <= maxDays
   })
 
   // 1b. Filter Divisi / Stasiun

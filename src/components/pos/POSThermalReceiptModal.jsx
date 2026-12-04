@@ -183,7 +183,7 @@ export default function POSThermalReceiptModal({
                       <span className="tabular-nums">{formatRupiah(subtotal)}</span>
                     </div>
                     <div className="flex justify-between text-[10px] text-[#556575]">
-                      <span>{qty} pack x {formatRupiah(price)}</span>
+                      <span>{it.spec ? `${it.spec} · ` : ''}{qty} pack x {formatRupiah(price)}</span>
                     </div>
                   </div>
                 )

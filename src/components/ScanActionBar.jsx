@@ -69,68 +69,51 @@ export default function ScanActionBar({
   }
 
   return (
-    <div className={`space-y-2.5 ${className}`}>
-      {/* 1. GRID TOMBOL SCAN: SEJAJAR, DENGAN IKON & BULAT-BULAT BACKGROUND */}
-      <div className={`grid gap-2.5 sm:gap-3 ${isSingleButton ? 'grid-cols-1' : 'grid-cols-2'}`}>
-        {/* TOMBOL SCAN IN */}
+    <div className={`space-y-3 ${className}`}>
+      {/* Grid Tombol Scan: sejajar, permukaan solid bersih */}
+      <div className={`grid gap-3 ${isSingleButton ? 'grid-cols-1' : 'grid-cols-2'}`}>
         {showScanIn && (
           <button
             type="button"
             onClick={handleScanIn}
-            className="min-h-[104px] sm:min-h-[114px] rounded-3xl p-3 flex flex-col items-center justify-center text-center transition-all duration-150 cursor-pointer active:scale-[0.98] select-none shadow-xs hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2 relative overflow-hidden bg-[#4685ac] hover:bg-[#3d7597] text-white"
+            className="min-h-[88px] sm:min-h-[96px] rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-[background-color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] select-none bg-[#3A6B80] hover:bg-[#2E5566] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2C3E50] focus-visible:ring-offset-2"
             title="Scan in untuk menerima atau memasukkan barang ke stok fisik"
           >
-            {/* Bulat-bulat dekorasi di background */}
-            <div className="absolute -top-7 -right-7 w-28 h-28 rounded-full bg-white/10 pointer-events-none" />
-            <div className="absolute top-1 right-3 w-14 h-14 rounded-full bg-white/5 pointer-events-none" />
-            <div className="absolute -bottom-8 -left-8 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
-
-            {/* Kotak Transparan Ikon */}
-            <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-white/20 flex items-center justify-center mb-1.5 border border-white/20 shadow-2xs backdrop-blur-[1px] relative z-10 shrink-0">
-              <ScanInIcon size={26} strokeWidth={2.2} className="text-white" />
+            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center mb-2 border border-white/15 shrink-0">
+              <ScanInIcon size={20} strokeWidth={1.75} className="text-white" />
             </div>
 
-            {/* Label Tebal (Sentence Case: Scan in) */}
-            <span className="text-base sm:text-[17px] font-bold text-white tracking-tight leading-tight block relative z-10">
+            <span className="text-sm sm:text-base font-semibold text-white leading-tight block">
               Scan in
             </span>
 
-            {/* Keterangan Kecil Berupa Pill Putih Kontras Tinggi */}
             {resolvedScanInText && (
-              <span className="mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white text-[#2C3E50] shadow-2xs tabular-nums block max-w-full truncate leading-tight relative z-10">
+              <span className="mt-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-white/95 text-[#2C3E50] tabular-nums block max-w-full truncate leading-tight">
                 {resolvedScanInText}
               </span>
             )}
           </button>
         )}
 
-        {/* TOMBOL SCAN OUT */}
         <button
           type="button"
           onClick={handleScanOut}
-          className={`min-h-[104px] sm:min-h-[114px] ${
+          className={`min-h-[88px] sm:min-h-[96px] ${
             isSingleButton ? 'w-full' : ''
-          } rounded-3xl p-3 flex flex-col items-center justify-center text-center transition-all duration-150 cursor-pointer active:scale-[0.98] select-none shadow-xs hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A23D] focus-visible:ring-offset-2 relative overflow-hidden bg-[#d4a340] hover:bg-[#c29334] text-white`}
+          } rounded-2xl p-4 flex flex-col items-center justify-center text-center transition-[background-color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] select-none bg-[#8F6A16] hover:bg-[#7A5912] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8F6A16] focus-visible:ring-offset-2`}
           title={`Scan out untuk mengirim barang menuju ${targetName}`}
         >
-          {/* Bulat-bulat dekorasi di background */}
-          <div className="absolute -top-7 -right-7 w-28 h-28 rounded-full bg-white/15 pointer-events-none" />
-          <div className="absolute top-1 right-3 w-14 h-14 rounded-full bg-white/10 pointer-events-none" />
-          <div className="absolute -bottom-8 -left-8 w-24 h-24 rounded-full bg-white/5 pointer-events-none" />
-
-          {/* Kotak Transparan Ikon */}
-          <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-2xl bg-white/20 flex items-center justify-center mb-1.5 border border-white/20 shadow-2xs backdrop-blur-[1px] relative z-10 shrink-0">
-            <ScanOutIcon size={26} strokeWidth={2.2} className="text-white" />
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center mb-2 border border-white/15 shrink-0">
+            <ScanOutIcon size={20} strokeWidth={1.75} className="text-white" />
           </div>
 
-          {/* Label Tebal (Sentence Case: Scan out) */}
-          <span className="text-base sm:text-[17px] font-bold text-white tracking-tight leading-tight block relative z-10">
+          <span className="text-sm sm:text-base font-semibold text-white leading-tight block">
             Scan out
           </span>
         </button>
       </div>
 
-      {/* 2. HASIL SCAN SEMANTIK BESAR DENGAN TOMBOL UNDO */}
+      {/* Hasil Scan Semantik dengan Tombol Undo */}
       <ScanFeedbackBanner />
     </div>
   )

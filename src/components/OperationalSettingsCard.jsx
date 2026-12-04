@@ -72,8 +72,9 @@ export default function OperationalSettingsCard() {
   }
 
   return (
-    <div className="space-y-3.5">
-      {/* 1. Tampilkan Data Riwayat */}
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+      <div className="space-y-3.5">
+        {/* 1. Tampilkan Data Riwayat */}
       <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 space-y-2.5 shadow-2xs">
         <div>
           <span className="text-xs font-bold text-[#1E293B] block">
@@ -179,7 +180,9 @@ export default function OperationalSettingsCard() {
           <span>{isSavedRecently ? 'Pengaturan Tersimpan' : 'Simpan Pengaturan'}</span>
         </button>
       </div>
+      </div>
 
+      <div className="space-y-3.5">
       {/* 4. Mode Scan Stasiun (1x vs 2x) */}
       <ScanModeSettingsCard />
 
@@ -212,6 +215,7 @@ export default function OperationalSettingsCard() {
           </button>
         </div>
       )}
+      </div>
 
       {/* Modal Konfirmasi Wipe Database Sederhana */}
       <Modal

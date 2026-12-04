@@ -4,6 +4,7 @@ import { X, Check, Camera, Scan, AlertCircle, Trash2 } from 'lucide-react'
 import { apiPost } from '../../utils/api'
 import { playSuccessBeep, playErrorBeep, playOrderCompleteChime } from '../../utils/soundFx'
 import POSCameraScannerModal from './POSCameraScannerModal'
+import { getChannelTheme } from './channelThemes'
 
 function formatRupiah(val) {
   return new Intl.NumberFormat('id-ID', {
@@ -38,13 +39,7 @@ export default function POSOrderFulfillmentModal({
   const isComplete = order.total_scanned >= order.total_items
   const progressPercent = Math.min(100, Math.round((order.total_scanned / (order.total_items || 1)) * 100))
 
-  const channelColors = {
-    SHOPEEFOOD: 'border-[#EE4D2D] bg-[#EE4D2D]/10 text-[#EE4D2D]',
-    WEBSITE: 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]',
-    GRABFOOD: 'border-[#00B14F] bg-[#00B14F]/10 text-[#00B14F]',
-    GOFOOD: 'border-[#ED2724] bg-[#ED2724]/10 text-[#ED2724]'
-  }
-  const badgeClass = channelColors[order.channel] || 'border-gray-500 bg-gray-50 text-gray-700'
+  const badgeClass = getChannelTheme(order.channel).badgeClass
 
   const handleScanCode = async (code) => {
     const clean = (code || '').trim().toUpperCase()

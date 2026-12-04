@@ -352,6 +352,8 @@ export const useProduction1Store = create(
         if (get().currentUser?.is_superadmin) return
         set({ activeProductionStage: 'PROD_2', activeProd2Tab: tab, isProfileActive: false, isAdminActive: false, adminForm: null })
       },
+      pendingQueueChannelFilter: null,
+      setPendingQueueChannelFilter: (channel) => set({ pendingQueueChannelFilter: channel }),
       setPackingSubLine: (line) => {
         const val = line === 'VAKUM' ? 'VAKUM' : 'MIKA'
         try {
@@ -621,7 +623,13 @@ export const useProduction1Store = create(
           const user = get().currentUser
           if (user?.default_station && station !== user.default_station) return
         }
-        set({ activeStation: station, isProfileActive: false, isAdminActive: false, adminForm: null })
+        set({
+          activeProductionStage: 'PROD_1',
+          activeStation: station,
+          isProfileActive: false,
+          isAdminActive: false,
+          adminForm: null
+        })
       },
       setOperator: (id, name) => set({ operatorId: id, operatorName: name }),
       setUserRole: (role) => set({ userRole: role === 'PIC' ? 'STAKEHOLDER' : role }),
@@ -3560,7 +3568,7 @@ export const useProduction1Store = create(
               isProfileActive: false,
               isAdminActive: true,
               activeAdminTab: 'USERS',
-              actionFeedback: { type: 'success', message: `Selamat datang, Super Administrator ${data.user.full_name}!` }
+              actionFeedback: { type: 'success', message: `Masuk sebagai ${data.user.full_name} (Super Admin)` }
             })
             try {
               window.location.hash = '#/admin'
@@ -3595,7 +3603,7 @@ export const useProduction1Store = create(
             activeProductionStage: stage,
             activeStation: station,
             activeProd2Tab: prod2Tab,
-            actionFeedback: { type: 'success', message: `Selamat datang, ${data.user.full_name} (${data.user.division})!` }
+            actionFeedback: { type: 'success', message: `Masuk sebagai ${data.user.full_name} (${data.user.division})` }
           })
 
           try {
@@ -3628,7 +3636,7 @@ export const useProduction1Store = create(
           set({
             actionFeedback: {
               type: 'success',
-              message: data.message || 'Password berhasil diperbarui!'
+              message: data.message || 'Password berhasil diperbarui'
             }
           })
           return { success: true, message: data.message }
@@ -3696,7 +3704,7 @@ export const useProduction1Store = create(
               isProfileActive: false,
               isAdminActive: true,
               activeAdminTab: 'USERS',
-              actionFeedback: { type: 'success', message: `Selamat datang, Super Administrator ${data.user.full_name}!` }
+              actionFeedback: { type: 'success', message: `Masuk sebagai ${data.user.full_name} (Super Admin)` }
             })
             try {
               window.location.hash = '#/admin'

@@ -15,12 +15,14 @@ function escapeXml(value) {
   if (/^[=+@-]/i.test(str)) {
     str = "'" + str
   }
+  // Escaping aman XML + ganti newline dengan &#10; agar WrapText di Excel rapi
   return str
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;')
+    .replace(/\r?\n/g, '&#10;')
 }
 
 /**
@@ -88,6 +90,16 @@ export function downloadExcelXml({
    </Borders>
    <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#212529"/>
   </Style>
+  <Style ss:ID="DataLeftWrap">
+   <Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#212529"/>
+  </Style>
   <Style ss:ID="DataCenter">
    <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
    <Borders>
@@ -108,9 +120,42 @@ export function downloadExcelXml({
    </Borders>
    <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#212529"/>
   </Style>
+  <Style ss:ID="DataNumber">
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#212529"/>
+   <NumberFormat ss:Format="#,##0"/>
+  </Style>
+  <Style ss:ID="DataCurrency">
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#212529"/>
+   <NumberFormat ss:Format="&quot;Rp&quot; #,##0"/>
+  </Style>
   <!-- Baris Total / Ringkasan -->
   <Style ss:ID="TotalRowLeft">
    <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Double" ss:Weight="3" ss:Color="#3A6B80"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1E3A5F" ss:Bold="1"/>
+   <Interior ss:Color="#F5F1EB" ss:Pattern="Solid"/>
+  </Style>
+  <Style ss:ID="TotalRowMergedLabel">
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
    <Borders>
     <Border ss:Position="Bottom" ss:LineStyle="Double" ss:Weight="3" ss:Color="#3A6B80"/>
     <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
@@ -130,6 +175,30 @@ export function downloadExcelXml({
    </Borders>
    <Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1E3A5F" ss:Bold="1"/>
    <Interior ss:Color="#F5F1EB" ss:Pattern="Solid"/>
+  </Style>
+  <Style ss:ID="TotalRowNumber">
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Double" ss:Weight="3" ss:Color="#3A6B80"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1E3A5F" ss:Bold="1"/>
+   <Interior ss:Color="#F5F1EB" ss:Pattern="Solid"/>
+   <NumberFormat ss:Format="#,##0"/>
+  </Style>
+  <Style ss:ID="TotalRowCurrency">
+   <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Double" ss:Weight="3" ss:Color="#3A6B80"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#3A6B80"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="11" ss:Color="#1E3A5F" ss:Bold="1"/>
+   <Interior ss:Color="#F5F1EB" ss:Pattern="Solid"/>
+   <NumberFormat ss:Format="&quot;Rp&quot; #,##0"/>
   </Style>
  </Styles>
  <Worksheet ss:Name="${safeSheetName}">
@@ -172,12 +241,21 @@ export function downloadExcelXml({
 
   // Baris Data
   data.forEach((row) => {
-    xml += `   <Row ss:Height="22">\n`
+    const maxLines = columns.reduce((max, col) => {
+      const val = row[col.key]
+      if (!col.wrap || val === null || val === undefined) return max
+      const lines = String(val).split(/\r?\n/).length
+      return Math.max(max, lines)
+    }, 1)
+    const rowHeight = Math.max(22, maxLines * 16 + 6)
+    xml += `   <Row ss:Height="${rowHeight}">\n`
     columns.forEach((col) => {
       const rawVal = row[col.key]
       const align = col.align || (typeof rawVal === 'number' ? 'right' : 'left')
-      const styleId = align === 'right' ? 'DataRight' : align === 'center' ? 'DataCenter' : 'DataLeft'
       const isNum = typeof rawVal === 'number' && !isNaN(rawVal)
+      let styleId = align === 'right' ? 'DataRight' : align === 'center' ? 'DataCenter' : (col.wrap ? 'DataLeftWrap' : 'DataLeft')
+      if (isNum && col.format === 'currency') styleId = 'DataCurrency'
+      else if (isNum && col.format === 'number') styleId = 'DataNumber'
 
       if (isNum) {
         xml += `    <Cell ss:StyleID="${styleId}"><Data ss:Type="Number">${rawVal}</Data></Cell>\n`
@@ -191,18 +269,32 @@ export function downloadExcelXml({
   // Baris Total Jika Disediakan
   if (totals && totals.values) {
     xml += `   <Row ss:Height="24">\n`
-    columns.forEach((col, cIdx) => {
+    const firstTotalIdx = columns.findIndex((col) => totals.values[col.key] !== undefined)
+    const mergeSpan = totals.mergeLabel && firstTotalIdx > 0 ? firstTotalIdx - 1 : 0
+
+    for (let cIdx = 0; cIdx < columns.length; cIdx++) {
+      const col = columns[cIdx]
       if (cIdx === 0) {
-        xml += `    <Cell ss:StyleID="TotalRowLeft"><Data ss:Type="String">${escapeXml(totals.label || 'TOTAL')}</Data></Cell>\n`
+        if (mergeSpan > 0) {
+          xml += `    <Cell ss:MergeAcross="${mergeSpan}" ss:StyleID="TotalRowMergedLabel"><Data ss:Type="String">${escapeXml(totals.label || 'TOTAL')}</Data></Cell>\n`
+          cIdx += mergeSpan
+        } else {
+          xml += `    <Cell ss:StyleID="TotalRowLeft"><Data ss:Type="String">${escapeXml(totals.label || 'TOTAL')}</Data></Cell>\n`
+        }
       } else {
         const val = totals.values[col.key]
         if (typeof val === 'number') {
-          xml += `    <Cell ss:StyleID="TotalRowRight"><Data ss:Type="Number">${val}</Data></Cell>\n`
+          const totalStyle = col.format === 'currency'
+            ? 'TotalRowCurrency'
+            : col.format === 'number'
+              ? 'TotalRowNumber'
+              : 'TotalRowRight'
+          xml += `    <Cell ss:StyleID="${totalStyle}"><Data ss:Type="Number">${val}</Data></Cell>\n`
         } else {
           xml += `    <Cell ss:StyleID="TotalRowRight"><Data ss:Type="String">${escapeXml(val || '')}</Data></Cell>\n`
         }
       }
-    })
+    }
     xml += `   </Row>\n`
   }
 
@@ -315,6 +407,16 @@ export function exportPpicRecapExcel({ dateStr, recapData, operatorName }) {
   </Style>
   <Style ss:ID="DataLeft">
    <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#212529"/>
+  </Style>
+  <Style ss:ID="DataLeftWrap">
+   <Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/>
    <Borders>
     <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
     <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
@@ -1135,6 +1237,16 @@ export function exportPpicCustomExcel({
     <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
    </Borders>
    <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#1E293B" ss:Bold="1"/>
+  </Style>
+  <Style ss:ID="DataLeftWrap">
+   <Alignment ss:Horizontal="Left" ss:Vertical="Center" ss:WrapText="1"/>
+   <Borders>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E0E0E0"/>
+   </Borders>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#212529"/>
   </Style>
   <Style ss:ID="DataCenter">
    <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { Fragment, useState, useEffect, useMemo } from 'react'
 import { useProduction1Store } from '../store/production1Store'
 import { filterAndSortCustodyLogs, groupLotsByDay } from '../utils/dateFilter'
 import { Badge } from './ui/Badge'
@@ -232,8 +232,10 @@ export default function CustodyLogsView() {
   const selectedDivision = isSupervisor ? supervisorDivision : userDefaultDivision
 
   // Filter & Search states
+  const [dateScopeOverride, setDateScopeOverride] = useState(null) // null -> default ('ALL' untuk PPIC/Supervisor)
   const [sortOrder, setSortOrder] = useState('NEWEST_FIRST')
   const [actionFilter, setActionFilter] = useState('ALL')
+  const effectiveDateScope = dateScopeOverride ?? (isSupervisor ? 'ALL' : (employeeDateScope || 'TODAY'))
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false)
@@ -283,7 +285,7 @@ export default function CustodyLogsView() {
   // Filter data mentah berdasarkan tanggal, divisi, aksi, dan kata kunci
   const filteredLogs = useMemo(() => {
     return filterAndSortCustodyLogs(rawLogs, {
-      scope: employeeDateScope,
+      scope: effectiveDateScope,
       userRole,
       division: selectedDivision,
       sortOrder,
@@ -291,7 +293,7 @@ export default function CustodyLogsView() {
       searchQuery,
       deliveryMap
     })
-  }, [rawLogs, employeeDateScope, userRole, selectedDivision, sortOrder, actionFilter, searchQuery, deliveryMap])
+  }, [rawLogs, effectiveDateScope, userRole, selectedDivision, sortOrder, actionFilter, searchQuery, deliveryMap])
 
   // Pengelompokan Aksi Massal (Client-side Grouping)
   // Syarat: aksi massal (≥ 2) berturut-turut dengan aktor, tipe aksi, rute, dan selisih waktu ≤ 60 detik.
@@ -401,16 +403,21 @@ export default function CustodyLogsView() {
 
   const isFilterActive =
     (isSupervisor && selectedDivision !== 'ALL') ||
+    (isSupervisor && effectiveDateScope !== 'ALL') ||
     sortOrder !== 'NEWEST_FIRST' ||
     actionFilter !== 'ALL'
 
   const activeFilterCount =
     (isSupervisor && selectedDivision !== 'ALL' ? 1 : 0) +
+    (isSupervisor && effectiveDateScope !== 'ALL' ? 1 : 0) +
     (sortOrder !== 'NEWEST_FIRST' ? 1 : 0) +
     (actionFilter !== 'ALL' ? 1 : 0)
 
   const handleResetFilter = () => {
-    if (isSupervisor) setSupervisorDivision('ALL')
+    if (isSupervisor) {
+      setSupervisorDivision('ALL')
+      setDateScopeOverride(null)
+    }
     setSortOrder('NEWEST_FIRST')
     setActionFilter('ALL')
     setSearchInput('')
@@ -418,8 +425,15 @@ export default function CustodyLogsView() {
     setCurrentPage(1)
   }
 
+  const DATE_SCOPE_OPTIONS = [
+    { id: 'ALL', label: 'Semua Waktu' },
+    { id: 'TODAY', label: 'Hari Ini' },
+    { id: 'YESTERDAY', label: 'Hari Ini & Kemarin' },
+    { id: 'TWO_DAYS', label: '3 Hari Terakhir' }
+  ]
+
   return (
-    <div className="space-y-3 pb-24 font-sans select-none">
+    <div className="space-y-3 pb-4 md:pb-0 font-sans select-none">
       {/* 1. Header Ringkas & Status Kesegaran Data */}
       <div className="flex items-center justify-between px-0.5 pt-0.5">
         <div className="flex items-center gap-2">
@@ -435,7 +449,7 @@ export default function CustodyLogsView() {
           type="button"
           onClick={() => syncWithBackend()}
           disabled={isSyncing}
-          className="h-8 px-2.5 rounded-lg border border-[#EDE8DF] bg-white hover:bg-[#F5F1EB] active:scale-95 text-[#2C3E50] text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
+          className="h-8 px-2.5 rounded-lg border border-[#EDE8DF] bg-white hover:bg-[#F5F1EB] active:scale-[0.98] text-[#2C3E50] text-xs font-medium flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
           title="Sinkronkan data terbaru dari server"
           aria-label="Segarkan data"
         >
@@ -453,7 +467,7 @@ export default function CustodyLogsView() {
             type="text"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Cari kode atau operator..."
+            placeholder="Cari kode atau operator"
             className="w-full text-xs pl-8 pr-8 py-2.5 bg-white border border-[#EDE8DF] rounded-xl text-[#2C3E50] placeholder-[#6B7B8D] focus:outline-none focus:bg-white focus:border-[#4685ac] focus:ring-1 focus:ring-[#4685ac] transition shadow-2xs"
           />
           {searchInput && (
@@ -549,6 +563,23 @@ export default function CustodyLogsView() {
             </span>
           )}
 
+          {isSupervisor && effectiveDateScope !== 'ALL' && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF7F2] border border-[#EDE8DF] text-[11px] text-[#2C3E50] font-medium">
+              <span>Waktu: {DATE_SCOPE_OPTIONS.find((o) => o.id === effectiveDateScope)?.label || effectiveDateScope}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setDateScopeOverride(null)
+                  setCurrentPage(1)
+                }}
+                className="hover:text-rose-600 cursor-pointer"
+                aria-label="Hapus filter waktu"
+              >
+                ✕
+              </button>
+            </span>
+          )}
+
           {sortOrder !== 'NEWEST_FIRST' && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF7F2] border border-[#EDE8DF] text-[11px] text-[#2C3E50] font-medium">
               <span>Urutan: Terlama</span>
@@ -580,7 +611,7 @@ export default function CustodyLogsView() {
           {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
-              className="h-[74px] bg-white border border-[#EDE8DF] rounded-2xl p-3 flex items-center justify-between animate-pulse shadow-2xs"
+              className="h-[72px] bg-white border border-[#EDE8DF] rounded-2xl p-3 flex items-center justify-between animate-pulse shadow-2xs"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-full bg-[#EDE8DF]" />
@@ -616,19 +647,203 @@ export default function CustodyLogsView() {
         </div>
       ) : (
         /* Daftar Berkelompok per Tanggal */
-        <div className="space-y-4">
+        <div className="space-y-5">
           {groupedByDay.map((group) => (
-            <div key={group.dateKey} className="space-y-2">
-              {/* Header Tanggal Sticky Bersih & Ringkas */}
-              <div className="sticky top-[58px] sm:top-[64px] z-10 bg-[#FAF7F2]/95 backdrop-blur-xs py-1.5 px-0.5 border-b border-[#EDE8DF]/70 flex items-center justify-between">
-                <span className="text-xs font-bold text-[#2C3E50]">{group.label}</span>
-                <span className="text-[11px] text-[#6B7B8D] tabular-nums font-medium">
+            <div key={group.dateKey} className="space-y-2.5">
+              {/* Pembatas Tanggal */}
+              <div className="flex items-center gap-3 px-1">
+                <span className="text-xs font-semibold text-[#2C3E50] shrink-0">
+                  {group.label}
+                </span>
+                <div className="h-px flex-1 bg-[#E4DDD2]" />
+                <span className="text-xs font-medium text-[#556575] tabular-nums shrink-0">
                   {group.items.length} aktivitas
                 </span>
               </div>
 
-              {/* Baris Kartu Riwayat */}
-              <div className="space-y-2">
+              {/* Tabel Audit Desktop (lg+) */}
+              <div className="hidden lg:block bg-white border border-[#EDE8DF] rounded-2xl shadow-2xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
+                        <th className="py-2.5 px-4 w-24">Jam</th>
+                        <th className="py-2.5 px-4">Kode lot / batch</th>
+                        <th className="py-2.5 px-4">Aktivitas &amp; operator</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4 text-right">Detail</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDE8DF]">
+                      {group.items.map((entry, index) => {
+                        if (entry.isGroup) {
+                          const isExpanded = expandedGroupIds.has(entry.groupId)
+                          const iconConfig = getEventIconConfig(entry.actionType)
+                          const IconComponent = iconConfig.icon
+                          const operatorName = formatOperatorName(entry.userId)
+                          const targetStationLabel = formatStationName(entry.targetStation, true)
+                          const itemLabel = getItemPluralLabel(entry.items[0]?.lotCode)
+                          const receivedCount = entry.items.filter((it) => deliveryMap.get(it.lotCode)?.isReceived).length
+
+                          let groupBadgeVariant = 'neutral'
+                          let groupBadgeText = `${entry.count} item`
+                          if (entry.actionType === 'SCAN_OUT') {
+                            if (receivedCount === entry.count) {
+                              groupBadgeVariant = 'success'
+                              groupBadgeText = `Diterima (${entry.count})`
+                            } else if (receivedCount === 0) {
+                              groupBadgeVariant = 'warning'
+                              groupBadgeText = `Menunggu (${entry.count})`
+                            } else {
+                              groupBadgeVariant = 'warning'
+                              groupBadgeText = `${receivedCount}/${entry.count} diterima`
+                            }
+                          } else if (entry.actionType === 'QR_PRINTED') {
+                            groupBadgeText = `QR dicetak (${entry.count})`
+                          } else if (entry.actionType === 'CONSUMED') {
+                            groupBadgeText = `Habis terpakai (${entry.count})`
+                          } else if (entry.actionType === 'DOUGH_MIXED') {
+                            groupBadgeVariant = 'info'
+                            groupBadgeText = `Selesai mix (${entry.count})`
+                          }
+
+                          const titleText = entry.actionType === 'SCAN_OUT'
+                            ? `${entry.count} ${itemLabel} dikirim ke ${targetStationLabel}`
+                            : entry.actionType === 'QR_PRINTED'
+                            ? `${entry.count} label ${itemLabel} disiapkan`
+                            : entry.actionType === 'CONSUMED'
+                            ? `${entry.count} ${itemLabel} selesai dicetak`
+                            : `${entry.count} ${itemLabel} diproses`
+
+                          return (
+                            <Fragment key={`tbl-grp-${entry.groupId || index}`}>
+                              <tr
+                                onClick={() => toggleGroupExpand(entry.groupId)}
+                                className="hover:bg-[#FAF8F4]/70 transition-colors cursor-pointer"
+                              >
+                                <td className="py-3 px-4 tabular-nums text-[#556575] whitespace-nowrap align-middle">
+                                  {formatShortTime(entry.timestamp)}
+                                </td>
+                                <td className="py-3 px-4 align-middle">
+                                  <div className="inline-flex items-center gap-2">
+                                    <span className={`w-7 h-7 rounded-lg ${iconConfig.tintBg} ${iconConfig.tintText} inline-flex items-center justify-center shrink-0`}>
+                                      <IconComponent className="w-3.5 h-3.5" />
+                                    </span>
+                                    <span className="font-semibold text-[#2C3E50]">{titleText}</span>
+                                  </div>
+                                </td>
+                                <td className="py-3 px-4 text-[#556575] align-middle">
+                                  oleh {operatorName}
+                                </td>
+                                <td className="py-3 px-4 align-middle">
+                                  <Badge variant={groupBadgeVariant} size="sm">{groupBadgeText}</Badge>
+                                </td>
+                                <td className="py-3 px-4 text-right align-middle text-[#3A6B80] font-medium">
+                                  {isExpanded ? 'Tutup daftar' : `Lihat ${entry.count} lot`}
+                                </td>
+                              </tr>
+                              {isExpanded && (
+                                <tr className="bg-[#FAF8F4]/60">
+                                  <td colSpan={5} className="py-2.5 px-6">
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {entry.items.map((it) => {
+                                        const isReceived = deliveryMap.get(it.lotCode)?.isReceived
+                                        return (
+                                          <button
+                                            key={it.lotCode}
+                                            type="button"
+                                            onClick={() => setSelectedLotForTimeline(it.lotCode)}
+                                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums border border-[#EDE8DF] bg-white hover:bg-[#F5F1EB] cursor-pointer inline-flex items-center gap-1.5"
+                                          >
+                                            <span className="text-[#2C3E50]">{it.lotCode}</span>
+                                            {entry.actionType === 'SCAN_OUT' && (
+                                              <span className={`w-1.5 h-1.5 rounded-full ${isReceived ? 'bg-emerald-600' : 'bg-amber-500'}`} />
+                                            )}
+                                          </button>
+                                        )
+                                      })}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          )
+                        }
+
+                        const log = entry
+                        const iconConfig = getEventIconConfig(log.actionType)
+                        const IconComponent = iconConfig.icon
+                        const operatorName = formatOperatorName(log.userId)
+                        const deliveryInfo = log.actionType === 'SCAN_OUT' ? deliveryMap.get(log.lotCode) : null
+                        const targetStationLabel = formatStationName(
+                          log.targetStation || deliveryInfo?.stationId || 'Divisi Tujuan',
+                          true
+                        )
+                        const naturalDesc = getNaturalDescription(log, operatorName, targetStationLabel)
+                        const act = String(log.actionType || '').toUpperCase()
+
+                        let badgeVariant = 'neutral'
+                        let badgeText = 'Tercatat'
+                        if (act === 'SCAN_OUT') {
+                          badgeVariant = deliveryInfo ? 'success' : 'warning'
+                          badgeText = deliveryInfo ? 'Diterima' : 'Menunggu diterima'
+                        } else if (act === 'SCAN_IN' || act === 'PULL_SCAN_IN' || act === 'STOCK_IN') {
+                          badgeVariant = 'success'
+                          badgeText = 'Diterima'
+                        } else if (act === 'CONSUMED' || act === 'MATERIAL_USED') {
+                          badgeText = 'Habis terpakai'
+                        } else if (act === 'QR_PRINTED' || act === 'LOT_GENERATED') {
+                          badgeText = 'QR dicetak'
+                        } else if (act === 'DOUGH_MIXED' || act === 'MIXING_COMPLETED') {
+                          badgeVariant = 'info'
+                          badgeText = 'Selesai mix'
+                        } else if (act === 'BUMBU_PORTION_CONSUMED') {
+                          badgeVariant = 'info'
+                          badgeText = 'Bumbu dituang'
+                        } else if (act === 'WRAPPER_PREPARED') {
+                          badgeVariant = 'info'
+                          badgeText = 'Kulit siap'
+                        } else if (act === 'LOT_VOIDED' || act === 'VOIDED') {
+                          badgeVariant = 'danger'
+                          badgeText = 'Dibatalkan'
+                        }
+
+                        return (
+                          <tr
+                            key={`tbl-log-${log.logId || index}`}
+                            onClick={() => setSelectedLotForTimeline(log.lotCode)}
+                            className="hover:bg-[#FAF8F4]/70 transition-colors cursor-pointer"
+                          >
+                            <td className="py-3 px-4 tabular-nums text-[#556575] whitespace-nowrap align-middle">
+                              {formatShortTime(log.timestamp)}
+                            </td>
+                            <td className="py-3 px-4 align-middle">
+                              <div className="inline-flex items-center gap-2">
+                                <span className={`w-7 h-7 rounded-lg ${iconConfig.tintBg} ${iconConfig.tintText} inline-flex items-center justify-center shrink-0`}>
+                                  <IconComponent className="w-3.5 h-3.5" />
+                                </span>
+                                <span className="font-mono font-semibold text-[#2C3E50] tabular-nums">{log.lotCode}</span>
+                              </div>
+                            </td>
+                            <td className="py-3 px-4 text-[#2C3E50] align-middle">
+                              {naturalDesc}
+                            </td>
+                            <td className="py-3 px-4 align-middle">
+                              <Badge variant={badgeVariant} size="sm">{badgeText}</Badge>
+                            </td>
+                            <td className="py-3 px-4 text-right align-middle text-[#3A6B80] font-medium">
+                              Timeline
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Baris Kartu Riwayat Mobile & Tablet (< lg) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start lg:hidden">
                 {group.items.map((entry, index) => {
                   /* KASUS A: Grup Aksi Massal */
                   if (entry.isGroup) {
@@ -938,6 +1153,37 @@ export default function CustodyLogsView() {
                       }`}
                     >
                       {tab.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Pilihan Rentang Waktu (Khusus PPIC / Supervisor, Default: Semua Waktu) */}
+          {isSupervisor && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-[#2C3E50] block">
+                Rentang waktu
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {DATE_SCOPE_OPTIONS.map((opt) => {
+                  const isSelected = effectiveDateScope === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setDateScopeOverride(opt.id)
+                        setCurrentPage(1)
+                      }}
+                      className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
+                        isSelected
+                          ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
+                          : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                      }`}
+                    >
+                      {opt.label}
                     </button>
                   )
                 })}

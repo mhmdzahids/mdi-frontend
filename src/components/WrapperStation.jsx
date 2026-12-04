@@ -256,21 +256,21 @@ export default function WrapperStation() {
   }
 
   return (
-    <div className="space-y-3.5 pb-24">
-      {/* 1. Status Harian Bal Kulit Siap Kirim */}
-      <div className="space-y-3">
-        <Card className="border-[#EDE8DF] bg-white shadow-2xs min-h-[var(--size-hero-card,96px)] flex flex-col justify-center">
+    <>
+    <div className="pb-24 md:pb-8 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Kolom Kiri (Desktop): Status Bal Kulit + Tombol Scan */}
+      <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-4">
+        <Card className="border-[#EDE8DF] bg-white shadow-2xs min-h-[88px] flex flex-col justify-center">
           <CardContent className="p-4 text-center space-y-1">
-            <span className="text-xs text-[#6B7B8D] font-medium block">
+            <span className="text-xs text-[#556575] font-medium block">
               Kulit siap kirim ke meja cetak
             </span>
-            <span className="text-3xl font-bold tabular-nums text-[#2C3E50] block">
-              {readyWrappers.length} <span className="text-base font-normal text-[#6B7B8D]">bal</span>
+            <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-[#2C3E50] block">
+              {readyWrappers.length} <span className="text-sm font-normal text-[#556575]">bal</span>
             </span>
           </CardContent>
         </Card>
 
-        {/* 2. Tombol Scan In dan Scan Out Terpadu (Selalu terlihat berdampingan seperti di Meja Giling & Mix) */}
         <ScanActionBar
           stationId="WRAPPER_STATION"
           stationName="Kulit Pangsit"
@@ -285,7 +285,10 @@ export default function WrapperStation() {
               : (scanMode === '2X' && pendingConfirmation.length > 0 ? `${pendingConfirmation.length} perlu scan in` : null)
           }
         />
+      </div>
 
+      {/* Kolom Kanan (Desktop): Tab & Daftar Bal Kulit / Bahan Baku */}
+      <div className="lg:col-span-7 space-y-3.5 min-w-0">
         {/* 3. Tab Switcher di Bawah Tombol Scan: Bal Kulit vs Bahan Baku */}
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
           {[
@@ -296,7 +299,7 @@ export default function WrapperStation() {
               key={tab.id}
               type="button"
               onClick={() => setActiveWrapperTab(tab.id)}
-              className={`px-4 py-2 text-xs rounded-xl border font-bold transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 ${
+              className={`px-4 py-2 text-xs rounded-xl border font-semibold transition-colors cursor-pointer active:scale-[0.98] flex items-center gap-1.5 ${
                 activeWrapperTab === tab.id
                   ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
                   : 'bg-white text-[#2C3E50] border-[#EDE8DF] hover:bg-[#EDE8DF]'
@@ -305,8 +308,8 @@ export default function WrapperStation() {
               <span>{tab.label}</span>
               {tab.badgeCount > 0 && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${
-                    activeWrapperTab === tab.id ? 'bg-white text-[#4685ac]' : 'bg-[#d4a340] text-white'
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-semibold tabular-nums ${
+                    activeWrapperTab === tab.id ? 'bg-white text-[#3A6B80]' : 'bg-[#8F6A16] text-white'
                   }`}
                 >
                   {tab.badgeCount}
@@ -315,7 +318,6 @@ export default function WrapperStation() {
             </button>
           ))}
         </div>
-      </div>
 
       {activeWrapperTab === 'BAL' ? (
         <>
@@ -661,6 +663,8 @@ export default function WrapperStation() {
       </Card>
     </div>
   )}
+    </div>
+  </div>
 
   {/* Modal Pemakaian Bahan Baku (3-Metrik) */}
   <Modal
@@ -829,6 +833,6 @@ export default function WrapperStation() {
       </div>
     )}
   </Modal>
-</div>
+</>
 )
 }

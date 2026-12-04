@@ -38,15 +38,15 @@ export default function ToastNotification() {
   return (
     <aside
       aria-label="Notifikasi sistem"
-      className="fixed top-3 left-1/2 -translate-x-1/2 z-[10000] w-full max-w-sm px-4 pointer-events-none transition-all duration-200"
+      className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-[10000] w-[calc(100vw-2rem)] max-w-sm pointer-events-none transition-opacity duration-200"
     >
       <div
-        className={`pointer-events-auto relative overflow-hidden flex items-center justify-between text-xs px-3.5 py-3 rounded-2xl border shadow-xl backdrop-blur-sm animate-in fade-in slide-in-from-top-3 duration-200 ${
+        className={`pointer-events-auto relative overflow-hidden flex items-center justify-between text-xs px-4 py-3 rounded-xl border shadow-[0_8px_24px_rgba(44,62,80,0.08)] animate-in fade-in slide-in-from-bottom-2 duration-200 ${
           isError
-            ? 'bg-rose-50/95 text-rose-950 border-rose-300'
+            ? 'bg-rose-50 text-rose-950 border-rose-200'
             : isInfo
-              ? 'bg-amber-50/95 text-amber-950 border-amber-300'
-              : 'bg-emerald-50/95 text-emerald-950 border-emerald-300'
+              ? 'bg-amber-50 text-amber-950 border-amber-200'
+              : 'bg-emerald-50 text-emerald-950 border-emerald-200'
         }`}
       >
         <div className="flex items-center gap-2.5 truncate pr-2">
@@ -60,14 +60,14 @@ export default function ToastNotification() {
             }`}
           >
             {isError ? (
-              <AlertIcon className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+              <AlertIcon className="w-3.5 h-3.5 shrink-0 stroke-[1.75]" />
             ) : isInfo ? (
-              <Info className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+              <Info className="w-3.5 h-3.5 shrink-0 stroke-[1.75]" />
             ) : (
-              <CheckIcon className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+              <CheckIcon className="w-3.5 h-3.5 shrink-0 stroke-[1.75]" />
             )}
           </div>
-          <span className="truncate font-semibold text-xs leading-snug">
+          <span className="truncate font-medium text-xs leading-snug">
             {actionFeedback.message}
           </span>
         </div>
@@ -84,8 +84,8 @@ export default function ToastNotification() {
 
         {/* Garis Countdown Timer Halus */}
         <div
-          className={`absolute bottom-0 left-0 right-0 h-[2.5px] ${
-            isError ? 'bg-rose-400' : isInfo ? 'bg-amber-400' : 'bg-emerald-500'
+          className={`absolute bottom-0 left-0 right-0 h-[2px] ${
+            isError ? 'bg-rose-500' : isInfo ? 'bg-amber-500' : 'bg-emerald-600'
           }`}
           style={{
             animation: 'shrinkWidth 3.5s linear forwards'

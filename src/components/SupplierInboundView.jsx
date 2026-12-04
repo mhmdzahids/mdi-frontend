@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { Fragment, useState, useEffect, useCallback, useMemo } from 'react'
 import { useProduction1Store } from '../store/production1Store'
 import { canExportExcel } from '../utils/permissions'
 import { useLockBodyScroll } from '../utils/useLockBodyScroll'
@@ -169,9 +169,9 @@ export default function SupplierInboundView() {
   const [searchQuery, setSearchQuery] = useState('')
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false)
 
-  // Filter Kategori & Tanggal (Default: 'recent' = Hari Ini & Kemarin agar pergantian hari 00:00 tidak mengosongkan data)
+  // Filter Kategori & Tanggal (Default: 'all' = tampilkan semua data masuk & keluar)
   const [filterCategory, setFilterCategory] = useState('ALL') // 'ALL' | 'KULIT' | 'DAGING' | ...
-  const [filterPreset, setFilterPreset] = useState('recent') // 'recent' | 'today' | 'yesterday' | 'single' | 'range' | 'all'
+  const [filterPreset, setFilterPreset] = useState('all') // 'all' | 'recent' | 'today' | 'yesterday' | 'single' | 'range'
   const [selectedDate, setSelectedDate] = useState(getTodayStr())
   const [rangeStartDate, setRangeStartDate] = useState(getYesterdayStr())
   const [rangeEndDate, setRangeEndDate] = useState(getTodayStr())
@@ -229,8 +229,8 @@ export default function SupplierInboundView() {
             ? 'Semua Waktu'
             : formatIndoDateFull(selectedDate)
 
-  const isFilterActive = filterCategory !== 'ALL' || filterPreset !== 'recent'
-  const activeFilterCount = (filterCategory !== 'ALL' ? 1 : 0) + (filterPreset !== 'recent' ? 1 : 0)
+  const isFilterActive = filterCategory !== 'ALL' || filterPreset !== 'all'
+  const activeFilterCount = (filterCategory !== 'ALL' ? 1 : 0) + (filterPreset !== 'all' ? 1 : 0)
 
   const loadAllData = useCallback(async () => {
     setIsLoadingInbound(true)
@@ -322,14 +322,14 @@ export default function SupplierInboundView() {
 
   const handleResetFilter = () => {
     setFilterCategory('ALL')
-    setFilterPreset('recent')
+    setFilterPreset('all')
     const t = getTodayStr()
     const y = getYesterdayStr()
     setSelectedDate(t)
     setRangeStartDate(y)
     setRangeEndDate(t)
-    fetchSupplierInbound(y, null, t)
-    fetchSupplierOutbound(y, null, t)
+    fetchSupplierInbound(null, null, null, true)
+    fetchSupplierOutbound(null, null, null, true)
   }
 
   // Handler Perubahan Kategori Form Modal
@@ -1057,10 +1057,10 @@ export default function SupplierInboundView() {
 
           <div className="text-right shrink-0">
             <div className="flex items-baseline justify-end">
-              <span className="text-2xl sm:text-[26px] font-black text-[#1E293B] tabular-nums tracking-tight">
+              <span className="text-2xl font-semibold text-[#1E293B] tabular-nums">
                 {item.quantity}
               </span>
-              <span className="text-xs font-bold text-[#6B7B8D] ml-1 uppercase">
+              <span className="text-xs font-medium text-[#556575] ml-1">
                 {formatUnitDisplay(item.unit)}
               </span>
             </div>
@@ -1456,80 +1456,261 @@ export default function SupplierInboundView() {
     )
   }
 
+  const renderDateDivider = (group) => {
+    const label = group.isToday
+      ? 'Hari ini'
+      : group.isYesterday
+      ? 'Kemarin'
+      : (() => {
+          const dayName = getIndoDayName(group.dateStr)
+          const fullDate = formatIndoDateFull(group.dateStr)
+          return dayName && fullDate ? `${dayName}, ${fullDate}` : group.title || group.dateStr
+        })()
+
+    return (
+      <div className="flex items-center gap-3 px-1">
+        <span className="text-xs font-semibold text-[#2C3E50] shrink-0">
+          {label}
+        </span>
+        <div className="h-px flex-1 bg-[#E4DDD2]" />
+        <span className="text-xs font-medium text-[#556575] tabular-nums shrink-0">
+          {group.items.length} transaksi
+        </span>
+      </div>
+    )
+  }
+
+  const renderDesktopTransactionTable = (items, forceType = null) => (
+    <div className="hidden lg:block bg-white border border-[#EDE8DF] rounded-2xl shadow-2xs overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
+              <th className="py-2.5 px-4 w-24">Jam</th>
+              <th className="py-2.5 px-3 w-24">Tipe</th>
+              <th className="py-2.5 px-4">Barang &amp; kategori</th>
+              <th className="py-2.5 px-4 text-right">Jumlah</th>
+              <th className="py-2.5 px-4">Supplier / tujuan</th>
+              <th className="py-2.5 px-4">Petugas &amp; catatan</th>
+              <th className="py-2.5 px-4 text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#EDE8DF]">
+            {items.map((item, idx) => {
+              const isOutbound = forceType === 'OUTBOUND' || item._type === 'OUTBOUND'
+              const timeFormatted = formatItemTime(item.created_at) || '-'
+              const catLabel = INBOUND_CATEGORIES.find((c) => c.id === item.category)?.label || item.category || '-'
+              const unitText = formatUnitDisplay(item.unit)
+
+              if (isOutbound) {
+                const targetStationName = item.target_station_name || item.target_station || 'Keluar Umum'
+                return (
+                  <tr key={`tbl-out-${item.outbound_id || idx}`} className="hover:bg-[#FAF8F4]/70 transition-colors">
+                    <td className="py-3 px-4 tabular-nums text-[#556575] whitespace-nowrap align-middle">
+                      {timeFormatted}
+                    </td>
+                    <td className="py-3 px-3 align-middle">
+                      <TypeBadge type="KELUAR" />
+                    </td>
+                    <td className="py-3 px-4 align-middle">
+                      <span className="font-semibold text-[#2C3E50] block">{item.item_name}</span>
+                      <span className="text-[11px] text-[#556575]">{catLabel}</span>
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums align-middle whitespace-nowrap">
+                      <span className="font-semibold text-rose-700">
+                        -{item.quantity} {unitText}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-[#2C3E50] align-middle">
+                      <span className="inline-flex items-center gap-1">
+                        <ArrowUpRight className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span>{targetStationName}</span>
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 max-w-[240px] align-middle">
+                      <span className="text-[#2C3E50] font-medium block">{item.dispatched_by || 'PPIC'}</span>
+                      {item.notes && (
+                        <span className="text-[11px] text-[#556575] line-clamp-1 block" title={item.notes}>
+                          {item.notes}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right align-middle whitespace-nowrap">
+                      {item.lot_qr_code ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrintModal({
+                              lotCode: item.lot_qr_code,
+                              title: `KIRIMAN BAHAN (${item.category || 'LOGISTIK'})`,
+                              detail: `${item.item_name} → ${targetStationName}`,
+                              weight: `${item.quantity} ${unitText}`,
+                              createdAt: timeFormatted
+                            })
+                          }
+                          className="h-8 px-2.5 bg-white hover:bg-[#F5F1EB] border border-[#EDE8DF] rounded-lg text-[11px] font-semibold text-[#2C3E50] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-[#3A6B80]" />
+                          <span>Buka QR</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-[#8C9BA8]">-</span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              }
+
+              const itemOutbounds = supplierOutboundList.filter((o) => o.inbound_id === item.inbound_id)
+              const alreadyOutbound = itemOutbounds.reduce((sum, o) => sum + (Number(o.quantity) || 0), 0)
+              const remainingStock = Math.max(0, (Number(item.quantity) || 0) - alreadyOutbound)
+              const isOutOfStock = remainingStock <= 0
+              const hasQr = item.has_qr !== false && item.has_qr !== 0
+
+              return (
+                <tr key={`tbl-in-${item.inbound_id || idx}`} className="hover:bg-[#FAF8F4]/70 transition-colors">
+                  <td className="py-3 px-4 tabular-nums text-[#556575] whitespace-nowrap align-middle">
+                    {timeFormatted}
+                  </td>
+                  <td className="py-3 px-3 align-middle">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#EAF5EE] text-[#216347] border border-[#CBEAD6]">
+                      MASUK
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 align-middle">
+                    <span className="font-semibold text-[#2C3E50] block">{item.item_name}</span>
+                    <span className="text-[11px] text-[#556575]">
+                      {catLabel}
+                      {item.delivery_note_number ? ` · SJ ${item.delivery_note_number}` : ''}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right tabular-nums align-middle whitespace-nowrap">
+                    <span className="font-semibold text-[#2C3E50] block">
+                      {item.quantity} {unitText}
+                    </span>
+                    <span className={`text-[11px] block ${isOutOfStock ? 'text-rose-700 font-medium' : 'text-[#216347]'}`}>
+                      {isOutOfStock ? 'Habis' : `Sisa ${remainingStock} ${unitText}`}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-[#2C3E50] align-middle">
+                    {item.supplier_name || '-'}
+                  </td>
+                  <td className="py-3 px-4 max-w-[240px] align-middle">
+                    <span className="text-[#2C3E50] font-medium block">{item.received_by || 'PPIC'}</span>
+                    {item.notes && (
+                      <span className="text-[11px] text-[#556575] line-clamp-1 block" title={item.notes}>
+                        {item.notes}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3 px-4 text-right align-middle whitespace-nowrap">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {hasQr && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPrintQrForInbound(item)}
+                          className="h-8 px-2.5 rounded-lg border border-[#EDE8DF] bg-white hover:bg-[#FAF7F2] text-[#2C3E50] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          title="Buka QR"
+                        >
+                          <QrCode className="w-3.5 h-3.5 text-[#3A6B80]" />
+                          <span>QR</span>
+                        </button>
+                      )}
+                      {!isOutOfStock && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenStockOutModal(item)}
+                          className="h-8 px-2.5 rounded-lg bg-[#3A6B80] hover:bg-[#2E5566] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          title="Keluarkan stok"
+                        >
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                          <span>Keluarkan</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+
   return (
-    <div className="space-y-3 pb-24 font-sans select-none">
-      {/* 1. Tombol Aksi */}
-      <div className="flex items-center justify-end px-0.5 pt-0.5">
+    <div className="space-y-3 pb-4 md:pb-0 font-sans select-none">
+      {/* 1. Toolbar Pencarian, Filter, Ekspor & Catat Barang Masuk */}
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 pt-0.5">
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          {/* Kolom Pencarian Langsung */}
+          <div className="relative flex-1 min-w-0">
+            <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#556575] pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari barang"
+              className="w-full text-xs pl-8 pr-8 py-2.5 bg-white border border-[#EDE8DF] rounded-xl text-[#2C3E50] placeholder-[#556575] focus:outline-none focus:bg-white focus:border-[#3A6B80] focus:ring-1 focus:ring-[#3A6B80] transition shadow-2xs"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="w-7 h-7 absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#556575] hover:text-[#2C3E50] text-xs cursor-pointer rounded-lg hover:bg-[#EDE8DF]/60 transition"
+                aria-label="Hapus teks pencarian"
+              >
+                <XIcon className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Tombol Filter dengan Badge Indikator Jumlah Filter Aktif (Persis Logs) */}
+          <button
+            type="button"
+            onClick={() => setIsFilterModalOpen(true)}
+            className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0 shadow-2xs ${
+              isFilterActive
+                ? 'bg-[#EEF5F9] border-[#4685ac] text-[#4685ac]'
+                : 'bg-white border-[#EDE8DF] text-[#2C3E50] hover:bg-[#F5F1EB]'
+            }`}
+            title="Buka pengaturan filter"
+            aria-label="Buka filter lanjutan"
+          >
+            <FilterIcon className="w-3.5 h-3.5" />
+            <span>Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="w-4 h-4 rounded-full bg-[#4685ac] text-white text-[10px] font-bold flex items-center justify-center">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          {/* Tombol Ekspor Excel Cepat (PPIC / Supervisor) */}
+          {canExport && (
+            <button
+              type="button"
+              onClick={() => setIsExportSheetOpen(true)}
+              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border border-[#3A6B80] bg-[#EEF5F9] text-[#3A6B80] hover:bg-[#D1E4EF] active:bg-[#C5DFEA] flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0 shadow-2xs"
+              title="Buka dialog ekspor laporan Excel"
+              aria-label="Buka dialog ekspor laporan Excel"
+            >
+              <Download className="w-3.5 h-3.5 text-[#3A6B80] stroke-[2.2]" />
+              <span>Ekspor</span>
+            </button>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={openModal}
-          className="min-h-[40px] h-10 px-3.5 rounded-xl border border-[#4685ac] bg-[#4685ac] hover:bg-[#3A6B80] active:scale-95 text-white text-xs font-bold flex items-center gap-2 transition-all shadow-xs cursor-pointer shrink-0"
+          className="self-end sm:self-auto min-h-[40px] h-10 px-3.5 rounded-xl border border-[#4685ac] bg-[#4685ac] hover:bg-[#3A6B80] active:scale-95 text-white text-xs font-bold flex items-center gap-2 transition-all shadow-xs cursor-pointer shrink-0"
           title="Catat barang masuk baru"
           aria-label="Catat barang masuk"
         >
           <NotebookPen className="w-4 h-4 shrink-0" />
           <span>Catat Barang Masuk</span>
         </button>
-      </div>
-
-      {/* 2. Toolbar Pencarian Otomatis & Tombol Filter Dropdown (Overlay) */}
-      <div className="flex items-center gap-2">
-        {/* Kolom Pencarian Langsung */}
-        <div className="relative flex-1 min-w-0">
-          <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#556575] pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari Nama barang.."
-            className="w-full text-xs pl-8 pr-8 py-2.5 bg-white border border-[#EDE8DF] rounded-xl text-[#2C3E50] placeholder-[#556575] focus:outline-none focus:bg-white focus:border-[#3A6B80] focus:ring-1 focus:ring-[#3A6B80] transition shadow-2xs"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="w-7 h-7 absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#556575] hover:text-[#2C3E50] text-xs cursor-pointer rounded-lg hover:bg-[#EDE8DF]/60 transition"
-              aria-label="Hapus teks pencarian"
-            >
-              <XIcon className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Tombol Filter dengan Badge Indikator Jumlah Filter Aktif (Persis Logs) */}
-        <button
-          type="button"
-          onClick={() => setIsFilterModalOpen(true)}
-          className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0 shadow-2xs ${
-            isFilterActive
-              ? 'bg-[#EEF5F9] border-[#4685ac] text-[#4685ac]'
-              : 'bg-white border-[#EDE8DF] text-[#2C3E50] hover:bg-[#F5F1EB]'
-          }`}
-          title="Buka pengaturan filter"
-          aria-label="Buka filter lanjutan"
-        >
-          <FilterIcon className="w-3.5 h-3.5" />
-          <span>Filter</span>
-          {activeFilterCount > 0 && (
-            <span className="w-4 h-4 rounded-full bg-[#4685ac] text-white text-[10px] font-bold flex items-center justify-center">
-              {activeFilterCount}
-            </span>
-          )}
-        </button>
-
-        {/* Tombol Ekspor Excel Cepat (PPIC / Supervisor) */}
-        {canExport && (
-          <button
-            type="button"
-            onClick={() => setIsExportSheetOpen(true)}
-            className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border border-[#3A6B80] bg-[#EEF5F9] text-[#3A6B80] hover:bg-[#D1E4EF] active:bg-[#C5DFEA] flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0 shadow-2xs"
-            title="Buka dialog ekspor laporan Excel"
-            aria-label="Buka dialog ekspor laporan Excel"
-          >
-            <Download className="w-3.5 h-3.5 text-[#3A6B80] stroke-[2.2]" />
-            <span>Ekspor</span>
-          </button>
-        )}
       </div>
 
       {/* 3. Baris Chip Jalan Pintas (Persis seperti Riwayat / Logs: h-8, px-3, text-xs font-semibold, gap-1.5) */}
@@ -1574,12 +1755,12 @@ export default function SupplierInboundView() {
             </span>
           )}
 
-          {filterPreset !== 'recent' && (
+          {filterPreset !== 'all' && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF7F2] border border-[#EDE8DF] text-[11px] text-[#2C3E50] font-medium">
               <span>Waktu: {activePeriodLabel}</span>
               <button
                 type="button"
-                onClick={() => applyPreset('recent')}
+                onClick={() => applyPreset('all')}
                 className="hover:text-rose-600 cursor-pointer ml-0.5"
                 aria-label="Hapus filter waktu"
               >
@@ -1625,24 +1806,12 @@ export default function SupplierInboundView() {
               )}
             </div>
           ) : (
-            <div className="space-y-3 pt-0.5">
+            <div className="space-y-5 pt-0.5">
               {groupedAllByDate.map((group) => {
                 if (group.items.length === 0) {
                   return (
                     <div key={group.dateStr} className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-[#2C3E50]">
-                            {group.badgeLabel || 'Hari Ini'}
-                          </span>
-                          <span className="text-xs text-[#6B7B8D]">
-                            {group.title}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-semibold text-[#6B7B8D] bg-[#F5F1EB] border border-[#EDE8DF] px-2 py-0.5 rounded-full">
-                          0 Transaksi
-                        </span>
-                      </div>
+                      {renderDateDivider(group)}
                       <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 text-center text-xs text-[#556575] font-medium shadow-2xs">
                         Belum ada barang masuk atau keluar tercatat hari ini.
                       </div>
@@ -1652,21 +1821,11 @@ export default function SupplierInboundView() {
 
                 return (
                   <div key={group.dateStr} className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-[#2C3E50]">
-                          {group.badgeLabel || 'Riwayat'}
-                        </span>
-                        <span className="text-xs text-[#6B7B8D]">
-                          {group.title}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-[#6B7B8D] bg-[#F5F1EB] border border-[#EDE8DF] px-2.5 py-0.5 rounded-full">
-                        {group.items.length} Transaksi
-                      </span>
-                    </div>
+                    {renderDateDivider(group)}
 
-                    <div className="space-y-3 pt-1">
+                    {renderDesktopTransactionTable(group.items)}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start lg:hidden">
                       {group.items.map((item, idx) =>
                         item._type === 'OUTBOUND'
                           ? renderOutboundCard(item, idx)
@@ -1706,24 +1865,12 @@ export default function SupplierInboundView() {
               )}
             </div>
           ) : (
-            <div className="space-y-3 pt-0.5">
+            <div className="space-y-5 pt-0.5">
               {groupedInboundByDate.map((group) => {
                 if (group.items.length === 0) {
                   return (
                     <div key={group.dateStr} className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-[#2C3E50]">
-                            {group.badgeLabel || 'Hari Ini'}
-                          </span>
-                          <span className="text-xs text-[#6B7B8D]">
-                            {group.title}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-semibold text-[#6B7B8D] bg-[#F5F1EB] border border-[#EDE8DF] px-2 py-0.5 rounded-full">
-                          0 Transaksi
-                        </span>
-                      </div>
+                      {renderDateDivider(group)}
                       <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 text-center text-xs text-[#556575] font-medium shadow-2xs">
                         Belum ada barang masuk tercatat hari ini.
                       </div>
@@ -1733,21 +1880,11 @@ export default function SupplierInboundView() {
 
                 return (
                   <div key={group.dateStr} className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-[#2C3E50]">
-                          {group.badgeLabel || 'Riwayat'}
-                        </span>
-                        <span className="text-xs text-[#6B7B8D]">
-                          {group.title}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-[#6B7B8D] bg-[#F5F1EB] border border-[#EDE8DF] px-2.5 py-0.5 rounded-full">
-                        {group.items.length} Transaksi
-                      </span>
-                    </div>
+                    {renderDateDivider(group)}
 
-                    <div className="space-y-3 pt-1">
+                    {renderDesktopTransactionTable(group.items, 'INBOUND')}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start lg:hidden">
                       {group.items.map((item, idx) => renderInboundCard(item, idx, false))}
                     </div>
                   </div>
@@ -1783,24 +1920,12 @@ export default function SupplierInboundView() {
               )}
             </div>
           ) : (
-            <div className="space-y-3 pt-0.5">
+            <div className="space-y-5 pt-0.5">
               {groupedOutboundByDate.map((group) => {
                 if (group.items.length === 0) {
                   return (
                     <div key={group.dateStr} className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-[#2C3E50]">
-                            {group.badgeLabel || 'Hari Ini'}
-                          </span>
-                          <span className="text-xs text-[#6B7B8D]">
-                            {group.title}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-semibold text-[#6B7B8D] bg-[#F5F1EB] border border-[#EDE8DF] px-2.5 py-0.5 rounded-full">
-                          0 Transaksi
-                        </span>
-                      </div>
+                      {renderDateDivider(group)}
                       <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 text-center text-xs text-[#556575] font-medium shadow-2xs">
                         Belum ada barang keluar di periode ini
                       </div>
@@ -1810,21 +1935,11 @@ export default function SupplierInboundView() {
 
                 return (
                   <div key={group.dateStr} className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 px-1 pt-2 pb-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-bold text-[#2C3E50]">
-                          {group.badgeLabel || 'Riwayat'}
-                        </span>
-                        <span className="text-xs text-[#6B7B8D]">
-                          {group.title}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-[#6B7B8D] bg-[#F5F1EB] border border-[#EDE8DF] px-2.5 py-0.5 rounded-full">
-                        {group.items.length} Transaksi
-                      </span>
-                    </div>
+                    {renderDateDivider(group)}
 
-                    <div className="space-y-3 pt-1">
+                    {renderDesktopTransactionTable(group.items, 'OUTBOUND')}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start lg:hidden">
                       {group.items.map((item, idx) => renderOutboundCard(item, idx))}
                     </div>
                   </div>
@@ -1865,7 +1980,76 @@ export default function SupplierInboundView() {
                   </button>
                 </div>
               </div>
-              <div className="space-y-3">
+              <div className="hidden lg:block bg-white border border-[#EDE8DF] rounded-2xl shadow-2xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
+                        <th className="py-3 px-4">Barang</th>
+                        <th className="py-3 px-4">Kategori</th>
+                        <th className="py-3 px-4 text-right">Total masuk</th>
+                        <th className="py-3 px-4 text-right">Total keluar</th>
+                        <th className="py-3 px-4 text-right">Sisa stok</th>
+                        <th className="py-3 px-4 text-right">Mutasi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDE8DF]">
+                      {inventoryItems.map((inv, idx) => {
+                        const cardKey = `inv-${inv.itemName}__${inv.unit}`
+                        const isExpanded = expandedCardId === cardKey
+                        const catLabel = INBOUND_CATEGORIES.find((c) => c.id === inv.category)?.label || inv.category || 'INVENTORY'
+                        const unitText = formatUnitDisplay(inv.unit)
+                        const mutations = isExpanded ? getRecentMutationsForItem(inv.itemName, inv.unit) : []
+                        return (
+                          <Fragment key={`tbl-inv-${idx}-${inv.itemName}`}>
+                            <tr
+                              onClick={() => setExpandedCardId(isExpanded ? null : cardKey)}
+                              className="hover:bg-[#FAF8F4]/70 transition-colors cursor-pointer"
+                            >
+                              <td className="py-3 px-4 font-semibold text-[#2C3E50]">{inv.itemName}</td>
+                              <td className="py-3 px-4 text-[#556575]">{catLabel}</td>
+                              <td className="py-3 px-4 text-right tabular-nums text-[#2C3E50]">
+                                {inv.totalMasuk} {unitText}
+                              </td>
+                              <td className="py-3 px-4 text-right tabular-nums text-[#556575]">
+                                {inv.totalKeluar} {unitText}
+                              </td>
+                              <td className={`py-3 px-4 text-right tabular-nums font-semibold ${inv.stokTersedia <= 0 ? 'text-rose-700' : 'text-[#216347]'}`}>
+                                {inv.stokTersedia} {unitText}
+                              </td>
+                              <td className="py-3 px-4 text-right text-[#3A6B80] font-medium">
+                                {isExpanded ? 'Tutup' : 'Riwayat'}
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr className="bg-[#FAF8F4]/60">
+                                <td colSpan={6} className="py-3 px-6">
+                                  {mutations.length === 0 ? (
+                                    <span className="text-[11px] text-[#556575]">Belum ada riwayat mutasi</span>
+                                  ) : (
+                                    <div className="flex flex-wrap gap-2">
+                                      {mutations.map((m, mIdx) => (
+                                        <span key={mIdx} className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-[#EDE8DF] text-[11px]">
+                                          <span className={`font-semibold tabular-nums ${m.type === 'MASUK' ? 'text-[#216347]' : 'text-rose-700'}`}>
+                                            {m.type === 'MASUK' ? `+${m.qty}` : `-${m.qty}`} {unitText}
+                                          </span>
+                                          <span className="text-[#556575]">{m.detail}</span>
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start lg:hidden">
                 {inventoryItems.map((inv, idx) => renderInventoryCard(inv, idx))}
               </div>
             </div>
@@ -2394,12 +2578,12 @@ export default function SupplierInboundView() {
             </label>
             <div className="grid grid-cols-2 gap-1.5">
               {[
+                { id: 'all', label: 'Semua Waktu' },
                 { id: 'recent', label: 'Hari Ini & Kemarin' },
                 { id: 'today', label: 'Hari Ini' },
                 { id: 'yesterday', label: 'Kemarin' },
                 { id: 'single', label: 'Pilih Tanggal' },
-                { id: 'range', label: 'Rentang Tanggal' },
-                { id: 'all', label: 'Semua Waktu' }
+                { id: 'range', label: 'Rentang Tanggal' }
               ].map((p) => {
                 const isSelected = filterPreset === p.id
                 return (
