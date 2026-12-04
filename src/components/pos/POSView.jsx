@@ -44,17 +44,90 @@ function formatRupiah(val) {
   }).format(val || 0)
 }
 
-function formatOrderDateTime(dateStr) {
+function formatOrderTimeOnly(dateStr) {
   if (!dateStr) return '-'
   const d = new Date(dateStr)
   if (Number.isNaN(d.getTime())) return '-'
-  return d.toLocaleDateString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
+  return d.toLocaleTimeString('id-ID', {
     hour: '2-digit',
     minute: '2-digit'
   }) + ' WIB'
+}
+
+function renderVerticalOrderItems(orderItemsList, totalItems, keyPrefix) {
+  if (!orderItemsList || orderItemsList.length === 0) {
+    return (
+      <span className="text-xs font-semibold text-[#2C3E50] block">
+        {totalItems} pack
+      </span>
+    )
+  }
+  return (
+    <ul className="space-y-1 md:max-w-xs">
+      {orderItemsList.map((it, idx) => (
+        <li
+          key={`${keyPrefix}-${it.product_id || idx}`}
+          className="flex items-baseline justify-between gap-2 text-xs sm:text-[13px]"
+        >
+          <span className="font-semibold text-[#2C3E50] truncate">
+            {it.product_name}
+          </span>
+          <span className="font-mono font-bold text-[#3A6B80] tabular-nums shrink-0">
+            ×{it.qty_ordered}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function toLocalDateKey(d) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function groupOrdersByDate(orders = []) {
+  const now = new Date()
+  const todayKey = toLocalDateKey(now)
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  const yesterdayKey = toLocalDateKey(yesterday)
+
+  const groups = []
+  const groupMap = new Map()
+
+  orders.forEach((ord) => {
+    const raw = ord.completed_at || ord.created_at
+    const d = raw ? new Date(raw) : null
+    const validDate = d && !Number.isNaN(d.getTime())
+    const key = validDate ? toLocalDateKey(d) : 'unknown'
+
+    if (!groupMap.has(key)) {
+      let label = 'Tanggal Lainnya'
+      if (validDate) {
+        if (key === todayKey) {
+          label = 'Hari Ini'
+        } else if (key === yesterdayKey) {
+          label = 'Kemarin'
+        } else {
+          label = d.toLocaleDateString('id-ID', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          })
+        }
+      }
+      const group = { key, label, orders: [] }
+      groupMap.set(key, group)
+      groups.push(group)
+    }
+    groupMap.get(key).orders.push(ord)
+  })
+
+  return groups
 }
 
 export default function POSView() {
@@ -111,7 +184,7 @@ export default function POSView() {
   const [completedOrders, setCompletedOrders] = useState([])
   const [isLoadingHistory, setIsLoadingHistory] = useState(false)
   const [searchHistory, setSearchHistory] = useState('')
-  const [historyViewMode, setHistoryViewMode] = useState('GRID') // 'GRID' | 'LIST'
+  const [historyViewMode, setHistoryViewMode] = useState('LIST') // 'LIST' | 'GRID'
 
   // 5. Real-time Inventory Stock (Hasil Verifikasi ACC Sales)
   const [inventoryStock, setInventoryStock] = useState({})
@@ -1388,20 +1461,6 @@ export default function POSView() {
               <div className="inline-flex items-center bg-white border border-[#EDE8DF] rounded-xl p-1 gap-1 shadow-2xs">
                 <button
                   type="button"
-                  onClick={() => setHistoryViewMode('GRID')}
-                  aria-label="Tampilan grid"
-                  aria-pressed={historyViewMode === 'GRID'}
-                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
-                    historyViewMode === 'GRID'
-                      ? 'bg-[#2C3E50] text-white'
-                      : 'text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB]'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>Grid</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setHistoryViewMode('LIST')}
                   aria-label="Tampilan list"
                   aria-pressed={historyViewMode === 'LIST'}
@@ -1414,6 +1473,20 @@ export default function POSView() {
                   <List className="w-3.5 h-3.5" />
                   <span>List</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryViewMode('GRID')}
+                  aria-label="Tampilan grid"
+                  aria-pressed={historyViewMode === 'GRID'}
+                  className={`h-8 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                    historyViewMode === 'GRID'
+                      ? 'bg-[#2C3E50] text-white'
+                      : 'text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB]'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Grid</span>
+                </button>
               </div>
             </div>
 
@@ -1424,137 +1497,154 @@ export default function POSView() {
                 Tidak ada data riwayat.
               </div>
             ) : (
-              <div
-                className={
-                  historyViewMode === 'GRID'
-                    ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
-                    : 'flex flex-col gap-2.5'
-                }
-              >
-                {filteredHistoryOrders.map((ord) => {
-                  const itemsSummary =
-                    (ord.items || []).map((it) => `${it.product_name} x${it.qty_ordered}`).join(', ') ||
-                    `${ord.total_items} pack`
-                  const orderTime = formatOrderDateTime(ord.completed_at || ord.created_at)
-                  const amountNode = ord.total_amount != null ? (
-                    <span className="text-base sm:text-lg font-extrabold text-[#2C3E50] tabular-nums font-heading leading-tight">
-                      {formatRupiah(ord.total_amount)}
-                    </span>
-                  ) : (
-                    <span className="text-xs font-bold text-[#2F7D5B]">Selesai</span>
-                  )
+              <div className="space-y-5">
+                {groupOrdersByDate(filteredHistoryOrders).map((group) => (
+                  <div key={group.key} className="space-y-2.5">
+                    {/* Pembatas Tanggal */}
+                    <div className="flex items-center gap-3 px-1">
+                      <span className="text-xs font-extrabold text-[#2C3E50] uppercase tracking-wider shrink-0">
+                        {group.label}
+                      </span>
+                      <div className="h-px flex-1 bg-[#E4DDD2]" />
+                      <span className="text-[11px] font-semibold text-[#6B7B8D] tabular-nums shrink-0">
+                        {group.orders.length} transaksi
+                      </span>
+                    </div>
 
-                  if (historyViewMode === 'LIST') {
-                    return (
-                      <button
-                        key={ord.id}
-                        type="button"
-                        onClick={() => {
+                    <div
+                      className={
+                        historyViewMode === 'GRID'
+                          ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
+                          : 'flex flex-col gap-2.5'
+                      }
+                    >
+                      {group.orders.map((ord) => {
+                        const orderItemsList = ord.items || []
+                        const orderTime = formatOrderTimeOnly(ord.completed_at || ord.created_at)
+                        const amountNode = ord.total_amount != null ? (
+                          <span className="text-base sm:text-lg font-extrabold text-[#2C3E50] tabular-nums font-heading leading-tight">
+                            {formatRupiah(ord.total_amount)}
+                          </span>
+                        ) : (
+                          <span className="text-xs font-bold text-[#2F7D5B]">Selesai</span>
+                        )
+
+                        const openReceipt = () => {
                           setLastCompletedOrder({
                             ...ord,
                             cashier_name: ord.cashier_name || 'Kasir'
                           })
                           setIsReceiptModalOpen(true)
-                        }}
-                        className="w-full text-left bg-white border border-[#EDE8DF] hover:border-[#3A6B80] rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-[0.995]"
-                      >
-                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 md:gap-4 items-start md:items-center">
-                          <div className="md:col-span-4 space-y-1 min-w-0">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#F5F1EB] text-[#2C3E50] border border-[#EDE8DF] shrink-0">
-                                {ord.channel}
-                              </span>
-                              <span className="text-xs font-bold text-[#2C3E50] font-mono truncate">
+                        }
+
+                        if (historyViewMode === 'LIST') {
+                          return (
+                            <button
+                              key={ord.id}
+                              type="button"
+                              onClick={openReceipt}
+                              className="w-full text-left bg-white border border-[#EDE8DF] hover:border-[#3A6B80] rounded-2xl px-4 sm:px-5 py-3.5 sm:py-4 shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-[0.995]"
+                            >
+                              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-start md:items-center">
+                                {/* Waktu (Diutamakan) & Nomor Order */}
+                                <div className="md:col-span-3 space-y-1.5 min-w-0">
+                                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F5F1EB] border border-[#EDE8DF]">
+                                    <Clock className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />
+                                    <span className="text-xs sm:text-sm font-extrabold text-[#2C3E50] tabular-nums font-heading">
+                                      {orderTime}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[#FAF8F4] text-[#556575] border border-[#EDE8DF] shrink-0">
+                                      {ord.channel}
+                                    </span>
+                                    <span className="text-[11px] font-bold text-[#6B7B8D] font-mono truncate">
+                                      #{ord.order_no}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Daftar Barang Vertikal (Ke bawah) */}
+                                <div className="md:col-span-5 space-y-1.5 min-w-0">
+                                  {renderVerticalOrderItems(orderItemsList, ord.total_items, ord.id)}
+                                  <span className="text-[11px] text-[#6B7B8D] block truncate pt-0.5">
+                                    {ord.customer_name || 'Walk-in'} · Kasir: {ord.cashier_name || 'Kasir'}
+                                  </span>
+                                </div>
+
+                                {/* Metode Bayar */}
+                                <div className="md:col-span-2 flex md:justify-center">
+                                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#EEF5F9] text-[#3A6B80] border border-[#D1E4EF]">
+                                    {ord.payment_method}
+                                  </span>
+                                </div>
+
+                                {/* Total Nominal & Struk */}
+                                <div className="md:col-span-2 flex items-center justify-between md:block md:text-right pt-2.5 md:pt-0 border-t md:border-t-0 border-[#F0EBE2] shrink-0">
+                                  {amountNode}
+                                  <span className="text-[11px] text-[#3A6B80] font-bold hover:underline block md:mt-0.5">
+                                    Lihat Struk
+                                  </span>
+                                </div>
+                              </div>
+                            </button>
+                          )
+                        }
+
+                        return (
+                          <button
+                            key={ord.id}
+                            type="button"
+                            onClick={openReceipt}
+                            className="w-full h-full text-left bg-white border border-[#EDE8DF] hover:border-[#3A6B80] rounded-2xl p-4 sm:p-5 shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between gap-3.5"
+                          >
+                            {/* Baris 1: Nominal jadi titik fokus utama + Channel & Waktu */}
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="space-y-1.5 min-w-0">
+                                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#F5F1EB] border border-[#EDE8DF]">
+                                  <Clock className="w-3 h-3 text-[#3A6B80] shrink-0" aria-hidden="true" />
+                                  <span className="text-xs font-extrabold text-[#2C3E50] tabular-nums">
+                                    {orderTime}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#F5F1EB] text-[#2C3E50] border border-[#EDE8DF]">
+                                    {ord.channel}
+                                  </span>
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#EEF5F9] text-[#3A6B80] border border-[#D1E4EF]">
+                                    {ord.payment_method}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                {amountNode}
+                              </div>
+                            </div>
+
+                            {/* Baris 2: Detail Order & Daftar Barang Vertikal */}
+                            <div className="bg-[#FAF8F4] border border-[#F0EBE2] rounded-xl px-3.5 py-2.5 space-y-1.5 min-w-0">
+                              <span className="text-[11px] font-mono font-semibold text-[#6B7B8D] block truncate">
                                 #{ord.order_no}
                               </span>
+                              {renderVerticalOrderItems(orderItemsList, ord.total_items, `${ord.id}-grid`)}
                             </div>
-                            <span className="text-[11px] text-[#6B7B8D] tabular-nums block">
-                              {orderTime}
-                            </span>
-                          </div>
 
-                          <div className="md:col-span-4 space-y-1 min-w-0">
-                            <span className="text-xs sm:text-[13px] font-semibold text-[#2C3E50] block truncate">
-                              {itemsSummary}
-                            </span>
-                            <span className="text-[11px] text-[#556575] block truncate">
-                              {ord.customer_name || 'Walk-in'} · Kasir: {ord.cashier_name || 'Kasir'}
-                            </span>
-                          </div>
-
-                          <div className="md:col-span-2 flex md:justify-center">
-                            <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#EEF5F9] text-[#3A6B80] border border-[#D1E4EF]">
-                              {ord.payment_method}
-                            </span>
-                          </div>
-
-                          <div className="md:col-span-2 flex items-center justify-between md:block md:text-right pt-2 md:pt-0 border-t md:border-t-0 border-[#F0EBE2] shrink-0">
-                            {amountNode}
-                            <span className="text-[11px] text-[#3A6B80] font-bold hover:underline block md:mt-0.5">
-                              Lihat Struk
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-                    )
-                  }
-
-                  return (
-                    <button
-                      key={ord.id}
-                      type="button"
-                      onClick={() => {
-                        setLastCompletedOrder({
-                          ...ord,
-                          cashier_name: ord.cashier_name || 'Kasir'
-                        })
-                        setIsReceiptModalOpen(true)
-                      }}
-                      className="w-full h-full text-left bg-white border border-[#EDE8DF] hover:border-[#3A6B80] rounded-2xl p-4 sm:p-5 shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between gap-3.5"
-                    >
-                      {/* Baris 1: Nominal jadi titik fokus utama + Channel & Waktu */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-[#F5F1EB] text-[#2C3E50] border border-[#EDE8DF]">
-                              {ord.channel}
-                            </span>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#EEF5F9] text-[#3A6B80] border border-[#D1E4EF]">
-                              {ord.payment_method}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-[#6B7B8D] tabular-nums block">
-                            {orderTime}
-                          </span>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          {amountNode}
-                        </div>
-                      </div>
-
-                      {/* Baris 2: Detail Order & Item dibungkus ruang lembut agar tidak berdesakan */}
-                      <div className="bg-[#FAF8F4] border border-[#F0EBE2] rounded-xl px-3.5 py-2.5 space-y-1 min-w-0">
-                        <span className="text-[11px] font-mono font-semibold text-[#6B7B8D] block truncate">
-                          #{ord.order_no}
-                        </span>
-                        <span className="text-xs sm:text-[13px] font-semibold text-[#2C3E50] block leading-snug">
-                          {itemsSummary}
-                        </span>
-                      </div>
-
-                      {/* Baris 3: Pelanggan, Kasir & Aksi Struk */}
-                      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#F0EBE2] text-[11px]">
-                        <span className="text-[#556575] truncate min-w-0">
-                          {ord.customer_name || 'Walk-in'} · Kasir: {ord.cashier_name || 'Kasir'}
-                        </span>
-                        <span className="text-[#3A6B80] font-bold shrink-0">
-                          Lihat Struk
-                        </span>
-                      </div>
-                    </button>
-                  )
-                })}
+                            {/* Baris 3: Pelanggan, Kasir & Aksi Struk */}
+                            <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[#F0EBE2] text-[11px]">
+                              <span className="text-[#556575] truncate min-w-0">
+                                {ord.customer_name || 'Walk-in'} · Kasir: {ord.cashier_name || 'Kasir'}
+                              </span>
+                              <span className="text-[#3A6B80] font-bold shrink-0">
+                                Lihat Struk
+                              </span>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
