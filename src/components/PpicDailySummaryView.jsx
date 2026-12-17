@@ -93,17 +93,34 @@ export default function PpicDailySummaryView() {
     ? `${rangeStartDate} s/d ${rangeEndDate}`
     : selectedDate
 
+  // State Switch 3 Segmen Tampilan dengan sinkronisasi URL query (?tampil=produksi|bahan|stok)
+  const getInitialSegment = () => {
+    if (typeof window === 'undefined') return 'produksi'
+    const p = new URLSearchParams(window.location.search).get('tampil')
+    if (p === 'bahan' || p === 'stok' || p === 'produksi') return p
+    if (p === 'stasiun') return 'produksi'
+    return 'produksi'
+  }
+
+  const [activeSegment, setActiveSegment] = useState(getInitialSegment)
+  const switchRowRef = useRef(null)
+
   // State Real-Time Inventory Finished Goods (Stok Gudang Sales & Freezer)
   const [inventoryList, setInventoryList] = useState([])
   const [loadingInventory, setLoadingInventory] = useState(false)
   const [lastInventoryUpdated, setLastInventoryUpdated] = useState(null)
+  const lastInventoryFetchedAtRef = useRef(0)
 
-  const fetchInventory = useCallback(async () => {
+  const fetchInventory = useCallback(async (force = false) => {
+    if (!force && lastInventoryFetchedAtRef.current > 0 && Date.now() - lastInventoryFetchedAtRef.current < 30000) {
+      return
+    }
     try {
       setLoadingInventory(true)
       const res = await apiGet('/pos/inventory-summary', { silent: true })
       if (res && res.success && Array.isArray(res.data)) {
         setInventoryList(res.data)
+        lastInventoryFetchedAtRef.current = Date.now()
         const now = new Date()
         const hh = String(now.getHours()).padStart(2, '0')
         const mm = String(now.getMinutes()).padStart(2, '0')
@@ -120,20 +137,27 @@ export default function PpicDailySummaryView() {
     setLoadingRecap(true)
     try {
       if (filterPreset === 'range') {
-        await fetchDailyRecap(rangeStartDate, rangeEndDate)
+        await fetchDailyRecap(rangeStartDate, rangeEndDate, { force: true })
       } else {
-        await fetchDailyRecap(selectedDate)
+        await fetchDailyRecap(selectedDate, null, { force: true })
       }
-      fetchInventory()
+      if (activeSegment === 'stok') {
+        fetchInventory(true)
+      }
     } finally {
       setLoadingRecap(false)
     }
-  }, [fetchDailyRecap, filterPreset, rangeStartDate, rangeEndDate, selectedDate, fetchInventory])
+  }, [fetchDailyRecap, filterPreset, rangeStartDate, rangeEndDate, selectedDate, activeSegment, fetchInventory])
 
   useEffect(() => {
     fetchDailyRecap(todayStr)
-    fetchInventory()
-  }, [fetchDailyRecap, todayStr, fetchInventory])
+  }, [fetchDailyRecap, todayStr])
+
+  useEffect(() => {
+    if (activeSegment === 'stok') {
+      fetchInventory(false)
+    }
+  }, [activeSegment, fetchInventory])
 
   useEffect(() => {
     if (!isFilterMenuOpen) return undefined
@@ -160,15 +184,15 @@ export default function PpicDailySummaryView() {
     if (preset === 'today') {
       const t = getTodayStr()
       setSelectedDate(t)
-      fetchDailyRecap(t)
+      fetchDailyRecap(t, null, { force: true })
     } else if (preset === 'yesterday') {
       const y = getYesterdayStr()
       setSelectedDate(y)
-      fetchDailyRecap(y)
+      fetchDailyRecap(y, null, { force: true })
     } else if (preset === 'single') {
-      fetchDailyRecap(selectedDate)
+      fetchDailyRecap(selectedDate, null, { force: true })
     } else if (preset === 'range') {
-      fetchDailyRecap(rangeStartDate, rangeEndDate)
+      fetchDailyRecap(rangeStartDate, rangeEndDate, { force: true })
     }
   }
 
@@ -323,18 +347,6 @@ export default function PpicDailySummaryView() {
       setRawMaterialTab('ALL')
     }
   }, [divisionFilterTabs, rawMaterialTab])
-
-  // State Switch 3 Segmen Tampilan dengan sinkronisasi URL query (?tampil=produksi|bahan|stok)
-  const getInitialSegment = () => {
-    if (typeof window === 'undefined') return 'produksi'
-    const p = new URLSearchParams(window.location.search).get('tampil')
-    if (p === 'bahan' || p === 'stok' || p === 'produksi') return p
-    if (p === 'stasiun') return 'produksi'
-    return 'produksi'
-  }
-
-  const [activeSegment, setActiveSegment] = useState(getInitialSegment)
-  const switchRowRef = useRef(null)
 
   useEffect(() => {
     const handlePopState = () => {
@@ -682,7 +694,7 @@ export default function PpicDailySummaryView() {
                           onChange={(e) => {
                             const val = e.target.value
                             setSelectedDate(val)
-                            if (val) fetchDailyRecap(val)
+                            if (val) fetchDailyRecap(val, null, { force: true })
                           }}
                           className="px-2.5 py-1.5 rounded-xl border border-bg-cream-dark text-xs font-semibold text-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-dark"
                         />
@@ -715,7 +727,7 @@ export default function PpicDailySummaryView() {
                           type="button"
                           onClick={() => {
                             if (rangeStartDate && rangeEndDate) {
-                              fetchDailyRecap(rangeStartDate, rangeEndDate)
+                              fetchDailyRecap(rangeStartDate, rangeEndDate, { force: true })
                               setIsFilterMenuOpen(false)
                             }
                           }}
@@ -762,15 +774,21 @@ export default function PpicDailySummaryView() {
                     tabIndex={isActive ? 0 : -1}
                     onClick={() => handleSelectSegment(seg.id)}
                     onKeyDown={(e) => handleSegmentKeyDown(e, idx)}
-                    className={`relative py-2.5 sm:py-0 sm:h-8 sm:px-3.5 sm:rounded-full sm:border text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue-dark ${
+                    className={`relative pt-2.5 pb-3.5 sm:py-0 sm:h-8 sm:px-3.5 sm:rounded-full sm:border text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue-dark ${
                       isActive
                         ? 'text-[#3A6B80] sm:bg-[#3A6B80] sm:text-white sm:border-[#3A6B80] sm:shadow-2xs'
                         : 'text-[#556575] hover:text-[#2C3E50] sm:bg-white sm:text-[#556575] sm:border-[#EDE8DF] sm:hover:bg-[#FAF8F4] sm:hover:text-[#2C3E50]'
                     }`}
                   >
+                    {idx > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="sm:hidden pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 w-px h-4 bg-[#EDE8DF]"
+                      />
+                    )}
                     <span>{seg.label}</span>
                     {isActive && (
-                      <span className="sm:hidden absolute bottom-0 left-4 right-4 h-1 rounded-full bg-[#3A6B80]" />
+                      <span className="sm:hidden absolute bottom-1.5 left-5 right-5 h-1 rounded-full bg-[#3A6B80]" />
                     )}
                   </button>
                 )
@@ -1380,7 +1398,7 @@ export default function PpicDailySummaryView() {
 
                     <button
                       type="button"
-                      onClick={fetchInventory}
+                      onClick={() => fetchInventory(true)}
                       disabled={loadingInventory}
                       className="p-1.5 rounded-lg text-text-secondary hover:text-brand-blue-dark hover:bg-bg-cream active:scale-95 cursor-pointer transition-all focus-visible:outline-none"
                       title="Perbarui stok"

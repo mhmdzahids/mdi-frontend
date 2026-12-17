@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useProduction1Store, calculatePlanMetrics, getFgProductMeta } from '../store/production1Store'
-import { getTodayIndonesian, filterAndSortLots } from '../utils/dateFilter'
+import { filterAndSortLots } from '../utils/dateFilter'
 import { canAccess } from '../utils/rbac'
 import {
   Printer,
@@ -10,9 +10,9 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronUp,
-  Boxes,
-  Package,
-  Scroll,
+  Beef,
+  CookingPot,
+  Layers,
   Droplets,
   PlusCircle,
   Trash2,
@@ -22,9 +22,88 @@ import {
   Loader2
 } from 'lucide-react'
 import { Card, CardContent } from './ui/Card'
-import { SegmentedControl } from './ui/SegmentedControl'
 import { Button } from './ui/Button'
 import { lockBodyScroll, unlockBodyScroll } from '../utils/useLockBodyScroll'
+
+function formatTodayIndoLabel() {
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric'
+  }).format(new Date())
+}
+
+function MaterialRow({
+  field,
+  name,
+  sublabel,
+  count,
+  unit,
+  value,
+  isPublished,
+  isInputDisabled,
+  onStep,
+  onChange
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 bg-white border border-[#EDE8DF] rounded-xl px-3 py-2 shadow-2xs">
+      <div className="min-w-0">
+        <span className="text-xs font-semibold text-[#2C3E50] block">{name}</span>
+        {sublabel && (
+          <span className="text-[11px] text-[#556575] block">{sublabel}</span>
+        )}
+      </div>
+
+      {isPublished ? (
+        <div className="text-right tabular-nums shrink-0">
+          <span className="text-sm font-semibold text-[#2C3E50]">{count}</span>
+          <span className="text-xs text-[#556575] ml-1">{unit}</span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            aria-label={`Kurangi ${name}`}
+            disabled={isInputDisabled}
+            onClick={() => onStep(field, -1)}
+            className="w-8 h-8 bg-[#FAF8F4] hover:bg-[#EDE8DF] active:scale-95 border border-[#EDE8DF] rounded-lg flex items-center justify-center text-[#2C3E50] disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-none"
+          >
+            <Minus className="size-3.5" />
+          </button>
+          <div className="relative w-16">
+            <input
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              aria-label={`Jumlah ${name}`}
+              disabled={isInputDisabled}
+              value={value}
+              placeholder="0"
+              onChange={(e) => onChange(field, e.target.value)}
+              className={`w-full h-8 pl-1.5 pr-6 border rounded-lg text-xs tabular-nums font-semibold text-[#2C3E50] text-center focus-visible:outline-none transition-colors ${
+                isInputDisabled
+                  ? 'bg-[#FAF8F4]/50 border-[#EDE8DF] cursor-not-allowed opacity-80'
+                  : 'bg-white border-[#EDE8DF] focus-visible:border-[#3A6B80]'
+              }`}
+            />
+            <span className="absolute right-1.5 top-1.5 text-[10px] font-medium text-[#556575] pointer-events-none select-none">
+              {unit}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label={`Tambah ${name}`}
+            disabled={isInputDisabled}
+            onClick={() => onStep(field, 1)}
+            className="w-8 h-8 bg-[#FAF8F4] hover:bg-[#EDE8DF] active:scale-95 border border-[#EDE8DF] rounded-lg flex items-center justify-center text-[#2C3E50] disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-none"
+          >
+            <Plus className="size-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function formatTime(isoStr) {
   if (!isoStr) return ''
@@ -183,8 +262,11 @@ export default function ProductionPlanView() {
   if (planSyncKey !== prevPlanSyncKey) {
     setPrevPlanSyncKey(planSyncKey)
     setForm(getInitialForm(dailyPlan))
-    isDirtyRef.current = false
   }
+
+  useEffect(() => {
+    isDirtyRef.current = false
+  }, [planSyncKey])
 
   // Hitung metrik rencana produksi
   const metrics = calculatePlanMetrics({
@@ -192,7 +274,7 @@ export default function ProductionPlanView() {
     manualGilingan: form.gilingan,
     manualBumbuKarung: form.bumbu
   })
-  const todayStr = getTodayIndonesian()
+  const todayIndoLabel = formatTodayIndoLabel()
 
   // Nilai aktif kuantitas bahan yang direncanakan PPIC (Input Manual)
   const plannedGilingan = parseInt(form.gilingan, 10) || 0
@@ -772,32 +854,128 @@ export default function ProductionPlanView() {
     }
   }, [showPublishModal, showAddBatchModal, batchToVoid, isPublishing, isAddingBatch, isVoiding])
 
+  const totalTargetPacks = (metrics.totalMika || 0) + (metrics.totalVakum || 0) + (metrics.totalVakum150 || 0)
+  const totalPrintedPkg = printedMikaLots.length + printedVakumLots.length + printedVakum150Lots.length
+
   return (
     <div className="w-full space-y-4 pb-4 md:pb-0 select-none">
-      {/* 1. Toolbar Atas: Segmented Control Ringkas + Info Tanggal / Status */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <SegmentedControl
-          className="w-full sm:w-auto sm:min-w-[280px]"
-          value={activeMainSegment}
-          onChange={(val) => {
-            setActiveMainSegment(val)
-            setValidationError('')
-          }}
-          options={[
+      {/* 0. Strip Metrik Terpadu (4 Kartu KPI — Center of Information) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+          <div className="text-xs font-medium text-[#556575]">Target kemasan</div>
+          <div className="mt-2 text-xl sm:text-2xl font-semibold tabular-nums text-[#3A6B80] leading-none">
+            {totalTargetPacks}
+          </div>
+          <div className="mt-2 pt-2 border-t border-[#EDE8DF] grid grid-cols-3 divide-x divide-[#EDE8DF] text-center">
+            <div className="px-0.5 sm:px-1">
+              <span className="text-[10px] text-[#556575] block leading-tight whitespace-nowrap">Mika</span>
+              <span className="text-xs font-semibold text-[#2C3E50] tabular-nums block mt-0.5">{metrics.totalMika}</span>
+            </div>
+            <div className="px-0.5 sm:px-1">
+              <span className="text-[10px] text-[#556575] block leading-tight whitespace-nowrap">
+                <span className="sm:hidden">V.25</span>
+                <span className="hidden sm:inline">Vakum 25</span>
+              </span>
+              <span className="text-xs font-semibold text-[#2C3E50] tabular-nums block mt-0.5">{metrics.totalVakum}</span>
+            </div>
+            <div className="px-0.5 sm:px-1">
+              <span className="text-[10px] text-[#556575] block leading-tight whitespace-nowrap">
+                <span className="sm:hidden">V.150</span>
+                <span className="hidden sm:inline">Vakum 150</span>
+              </span>
+              <span className="text-xs font-semibold text-[#2C3E50] tabular-nums block mt-0.5">{metrics.totalVakum150}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+          <div className="text-xs font-medium text-[#556575]">Target gilingan</div>
+          <div className="mt-2 text-xl sm:text-2xl font-semibold tabular-nums text-[#2C3E50] leading-none">
+            {plannedGilingan}
+          </div>
+          <div className="text-xs text-[#556575] mt-1">adonan produksi hari ini</div>
+        </div>
+
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+          <div className="text-xs font-medium text-[#556575]">QR produksi</div>
+          <div className="mt-2 text-xl sm:text-2xl font-semibold tabular-nums text-[#3A6B80] leading-none">
+            {isPublished ? totalIssuedCount : totalLotsToIssue}
+          </div>
+          <div className="text-xs text-[#556575] mt-1 tabular-nums">
+            {isPublished ? `Terkunci · ${planBatches.length || 1} batch` : 'Siap diterbitkan'}
+          </div>
+        </div>
+
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+          <div className="text-xs font-medium text-[#556575]">QR kemasan</div>
+          <div className="mt-2 text-xl sm:text-2xl font-semibold tabular-nums text-[#216347] leading-none">
+            {totalPrintedPkg}
+          </div>
+          <div className="text-xs text-[#556575] mt-1 tabular-nums">
+            dari {totalTargetPacks} pack target
+          </div>
+        </div>
+      </div>
+
+      {/* 1. Bar Navigasi 3 Tab Konsisten + Pill Tanggal Format Indonesia */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 w-full">
+        <div
+          role="tablist"
+          aria-label="Navigasi Rencana Produksi"
+          className="grid grid-cols-3 sm:flex sm:items-center sm:gap-1.5 bg-white sm:bg-transparent rounded-2xl sm:rounded-none border sm:border-0 border-[#EDE8DF] overflow-hidden sm:overflow-visible w-full sm:w-auto"
+        >
+          {[
             { value: 'PLAN', label: 'Rencana' },
+            { value: 'PACKAGING', label: 'QR Kemasan' },
             {
               value: 'REPRINT',
               label: totalIssuedCount > 0 ? `Cetak Ulang (${totalIssuedCount})` : 'Cetak Ulang'
             }
-          ]}
-        />
+          ].map((tab, idx) => {
+            const isActive = activeMainSegment === tab.value
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  setActiveMainSegment(tab.value)
+                  setValidationError('')
+                }}
+                className={`relative pt-2.5 pb-3.5 sm:py-0 sm:h-8 sm:px-3.5 sm:rounded-full sm:border text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap ${
+                  isActive
+                    ? 'text-[#3A6B80] sm:bg-[#3A6B80] sm:text-white sm:border-[#3A6B80] sm:shadow-2xs'
+                    : 'text-[#556575] hover:text-[#2C3E50] sm:bg-white sm:text-[#556575] sm:border-[#EDE8DF] sm:hover:bg-[#FAF8F4] sm:hover:text-[#2C3E50]'
+                }`}
+              >
+                {idx > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className="sm:hidden pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 w-px h-4 bg-[#EDE8DF]"
+                  />
+                )}
+                <span>{tab.label}</span>
+                {isActive && (
+                  <span className="sm:hidden absolute bottom-1.5 left-5 right-5 h-1 rounded-full bg-[#3A6B80]" />
+                )}
+              </button>
+            )
+          })}
+        </div>
 
-        <div className="hidden sm:flex items-center gap-2 text-xs text-[#556575] tabular-nums">
-          <span className="px-3 py-1.5 rounded-xl bg-white border border-[#EDE8DF] font-medium text-[#2C3E50]">
-            Tanggal: {todayStr}
+        <div className={`${(!isPublished && !isDraftSaving) ? 'hidden sm:flex' : 'flex'} items-center justify-end gap-2 text-xs text-[#556575] tabular-nums shrink-0`}>
+          <span className="hidden sm:inline-flex px-3 py-1.5 rounded-xl bg-white border border-[#EDE8DF] text-xs font-medium text-[#2C3E50] shadow-2xs whitespace-nowrap">
+            Tanggal: {todayIndoLabel}
           </span>
+          {!isPublished && isDraftSaving && (
+            <span className="inline-flex items-center gap-1 text-[11px] text-[#556575]">
+              <Loader2 className="w-3 h-3 animate-spin text-[#3A6B80]" />
+              <span>Menyimpan...</span>
+            </span>
+          )}
           {isPublished && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EEF5F9] text-[#2A5266] border border-[#CBDDE6] font-semibold">
+            <span className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#EEF5F9] text-[#2A5266] border border-[#CBDDE6] text-[11px] sm:text-xs font-semibold whitespace-nowrap">
               <Lock className="w-3.5 h-3.5" />
               <span>Terkunci · {totalIssuedCount} QR</span>
             </span>
@@ -806,66 +984,36 @@ export default function ProductionPlanView() {
       </div>
 
       {/* ========================================================================= */}
-      {/* SEGMEN 1: RENCANA PRODUKSI (Satu Card Utama dengan 3 Langkah Bernomor)    */}
+      {/* SEGMEN 1: RENCANA PRODUKSI (Lebar Penuh, Terfokus)                        */}
       {/* ========================================================================= */}
       {activeMainSegment === 'PLAN' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <Card className="lg:col-span-7 border-[#EDE8DF] bg-white shadow-2xs">
-          <CardContent className="p-4 space-y-4">
-            {/* Header Rencana & Banner Status Publikasi */}
-            <div className="border-b border-[#EDE8DF] pb-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#2C3E50]">
-                    Rencana produksi
-                  </h2>
-                  <p className="text-[11px] text-[#556575] mt-0.5">
-                    Tanggal: {todayStr}
-                  </p>
-                </div>
-
-                {/* Indikator Status & AutoSave */}
-                <div className="flex items-center gap-1.5">
-                  {isPublished ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#EEF5F9] text-[#3A6B80] border border-[#D1E4EF]">
-                      <Lock className="w-3 h-3 text-[#3A6B80]" />
-                      <span>Terkunci</span>
-                    </span>
-                  ) : isDraftSaving ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#556575]">
-                      <Loader2 className="w-3 h-3 animate-spin text-[#3A6B80]" />
-                      <span>Menyimpan...</span>
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* Banner Rencana Diterbitkan */}
-              {isPublished && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="p-3 bg-[#EEF5F9] border border-[#D1E4EF] rounded-xl flex items-center justify-between gap-2 shadow-2xs"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 rounded-full bg-[#3A6B80] text-white flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5" />
-                    </span>
-                    <div className="min-w-0">
-                      <span className="text-xs font-bold text-[#2C3E50] block truncate">
-                        {totalIssuedCount} QR Diterbitkan
-                      </span>
-                      <span className="text-[11px] text-[#556575] block truncate">
-                        Pukul {formatTime(publishedAt) || 'Hari Ini'} oleh {publishedBy || 'PPIC Ayu'}
-                      </span>
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white text-[#3A6B80] border border-[#D1E4EF] shrink-0">
-                    {planBatches.length || 1} Batch
+        <Card className="w-full border-[#EDE8DF] bg-white shadow-2xs">
+          <CardContent className="p-4 sm:p-5 space-y-5">
+            {/* Banner Rencana Diterbitkan (Hanya saat terkunci) */}
+            {isPublished && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="p-3 bg-[#EEF5F9] border border-[#D1E4EF] rounded-xl flex items-center justify-between gap-2 shadow-2xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-full bg-[#3A6B80] text-white flex items-center justify-center shrink-0">
+                    <Check className="w-3.5 h-3.5" />
                   </span>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-[#2C3E50] block truncate">
+                      {totalIssuedCount} QR Diterbitkan
+                    </span>
+                    <span className="text-[11px] text-[#556575] block truncate">
+                      Pukul {formatTime(publishedAt) || 'Hari Ini'} oleh {publishedBy || 'PPIC Ayu'}
+                    </span>
+                  </div>
                 </div>
-              )}
-            </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white text-[#3A6B80] border border-[#D1E4EF] shrink-0">
+                  {planBatches.length || 1} Batch
+                </span>
+              </div>
+            )}
 
             {/* ① LANGKAH 1: Target Pesanan (Tabel Mika/Vakum Ringkas) */}
             <div className="space-y-2">
@@ -1011,8 +1159,8 @@ export default function ProductionPlanView() {
               </div>
             </div>
 
-            {/* ② LANGKAH 2: Kebutuhan QR */}
-            <div className="space-y-2">
+            {/* ② LANGKAH 2: Kebutuhan QR (4 Kartu Stasiun Bahan Kontekstual) */}
+            <div className="space-y-2.5">
               <div className="flex items-center gap-2">
                 <span className="w-5 h-5 rounded-full bg-brand-blue-dark text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   2
@@ -1022,87 +1170,212 @@ export default function ProductionPlanView() {
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {(isDetailed
-                  ? [
-                      { id: 'adonan', field: 'gilingan', name: 'Gilingan', count: plannedGilingan, unit: 'gil', Icon: Boxes },
-                      { id: 'bumbu', field: 'bumbu', name: 'Bumbu', count: plannedKarung, unit: 'krg', Icon: Package },
-                      { id: 'kulit9', field: 'kulit9cm', name: 'Kulit 9cm', count: plannedKulit9cm, unit: 'bal', Icon: Scroll },
-                      { id: 'kulit7', field: 'kulit7cm', name: 'Kulit 7cm', count: plannedKulit7cm, unit: 'bal', Icon: Scroll },
-                      { id: 'saosMika', field: 'saosMika', name: 'Saos Mika', count: plannedSaosMika, unit: 'bal', Icon: Droplets },
-                      { id: 'saosVakum', field: 'saosVakum', name: 'Saos Vakum', count: plannedSaosVakum, unit: 'bal', Icon: Droplets }
-                    ]
-                  : [
-                      { id: 'adonan', field: 'gilingan', name: 'Gilingan', count: plannedGilingan, unit: 'gil', Icon: Boxes },
-                      { id: 'bumbu', field: 'bumbu', name: 'Bumbu', count: plannedKarung, unit: 'krg', Icon: Package },
-                      { id: 'kulit', field: 'kulit', name: 'Kulit', count: plannedKulit, unit: 'bal', Icon: Scroll },
-                      { id: 'saos', field: 'saos', name: 'Saos', count: plannedSaos, unit: 'bal', Icon: Droplets }
-                    ]
-                ).map((item) => (
-                  <div
-                    key={item.id}
-                    className="min-h-[56px] py-2.5 px-3 bg-[#FAF8F4] border border-[#EDE8DF] rounded-xl flex items-center justify-between gap-2"
-                  >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* 1. Adonan Daging */}
+                <div className="bg-[#FAF8F4]/80 border border-[#EDE8DF] rounded-2xl p-3.5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <item.Icon className="w-4 h-4 text-[#3A6B80] shrink-0" />
-                      <span className="text-xs sm:text-sm font-semibold text-text-primary truncate">
-                        {item.name}
+                      <span className="w-9 h-9 rounded-xl bg-[#FDF2F2] border border-[#F6D5D4] text-[#B43C38] flex items-center justify-center shrink-0">
+                        <Beef className="w-4 h-4" aria-hidden="true" />
                       </span>
+                      <div className="min-w-0">
+                        <span className="text-xs sm:text-sm font-semibold text-[#2C3E50] block">
+                          Adonan Daging
+                        </span>
+                        <span className="text-[11px] text-[#556575] block">
+                          Gilingan adonan · ~19 kg/gil
+                        </span>
+                      </div>
                     </div>
-
-                    {isPublished ? (
-                      <div className="text-right tabular-nums shrink-0">
-                        <span className="text-base font-semibold text-text-primary">
-                          {item.count}
-                        </span>
-                        <span className="text-xs text-text-secondary ml-1">
-                          {item.unit}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          aria-label={`Kurangi ${item.name}`}
-                          disabled={isInputDisabled}
-                          onClick={() => handleStep(item.field, -1)}
-                          className="w-8 h-8 bg-white hover:bg-bg-cream active:scale-95 border border-bg-cream-dark rounded-lg flex items-center justify-center text-text-primary disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-none"
-                        >
-                          <Minus className="size-3.5" />
-                        </button>
-                        <div className="relative w-16">
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="[0-9]*"
-                            aria-label={`Jumlah ${item.name}`}
-                            disabled={isInputDisabled}
-                            value={form[item.field]}
-                            placeholder="0"
-                            onChange={(e) => handleChange(item.field, e.target.value)}
-                            className={`w-full h-8 pl-1.5 pr-6 border rounded-lg text-xs tabular-nums font-semibold text-text-primary text-center focus-visible:outline-none transition-colors ${
-                              isInputDisabled
-                                ? 'bg-bg-cream/50 border-bg-cream-dark cursor-not-allowed opacity-80'
-                                : 'bg-white border-bg-cream-dark focus-visible:border-brand-blue'
-                            }`}
-                          />
-                          <span className="absolute right-1.5 top-1.5 text-[10px] font-medium text-text-secondary pointer-events-none select-none">
-                            {item.unit}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Tambah ${item.name}`}
-                          disabled={isInputDisabled}
-                          onClick={() => handleStep(item.field, 1)}
-                          className="w-8 h-8 bg-white hover:bg-bg-cream active:scale-95 border border-bg-cream-dark rounded-lg flex items-center justify-center text-text-primary disabled:opacity-40 transition-colors cursor-pointer focus-visible:outline-none"
-                        >
-                          <Plus className="size-3.5" />
-                        </button>
-                      </div>
+                    {plannedGilingan > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EEF5F9] text-[#3A6B80] border border-[#CBDDE6] tabular-nums shrink-0">
+                        {plannedGilingan} QR
+                      </span>
                     )}
                   </div>
-                ))}
+                  <div className="space-y-2">
+                    <MaterialRow
+                      field="gilingan"
+                      name="Gilingan"
+                      count={plannedGilingan}
+                      unit="gil"
+                      value={form.gilingan}
+                      isPublished={isPublished}
+                      isInputDisabled={isInputDisabled}
+                      onStep={handleStep}
+                      onChange={handleChange}
+                    />
+                  </div>
+                </div>
+
+                {/* 2. Bumbu Sparta */}
+                <div className="bg-[#FAF8F4]/80 border border-[#EDE8DF] rounded-2xl p-3.5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-[#FAF4E6] border border-[#F0E1BE] text-[#8F6A16] flex items-center justify-center shrink-0">
+                        <CookingPot className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-xs sm:text-sm font-semibold text-[#2C3E50] block">
+                          Bumbu Sparta
+                        </span>
+                        <span className="text-[11px] text-[#556575] block">
+                          Racikan bumbu · 20 kresek/krg
+                        </span>
+                      </div>
+                    </div>
+                    {plannedKarung > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EEF5F9] text-[#3A6B80] border border-[#CBDDE6] tabular-nums shrink-0">
+                        {plannedKarung} QR
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <MaterialRow
+                      field="bumbu"
+                      name="Bumbu"
+                      count={plannedKarung}
+                      unit="krg"
+                      value={form.bumbu}
+                      isPublished={isPublished}
+                      isInputDisabled={isInputDisabled}
+                      onStep={handleStep}
+                      onChange={handleChange}
+                    />
+                  </div>
+                </div>
+
+                {/* 3. Kulit Pangsit */}
+                <div className="bg-[#FAF8F4]/80 border border-[#EDE8DF] rounded-2xl p-3.5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-[#F7F3EA] border border-[#E8DEC8] text-[#7D5E2A] flex items-center justify-center shrink-0">
+                        <Layers className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-xs sm:text-sm font-semibold text-[#2C3E50] block">
+                          Kulit Pangsit
+                        </span>
+                        <span className="text-[11px] text-[#556575] block">
+                          Lembaran kulit · 15 kg/bal
+                        </span>
+                      </div>
+                    </div>
+                    {plannedKulit > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EEF5F9] text-[#3A6B80] border border-[#CBDDE6] tabular-nums shrink-0">
+                        {plannedKulit} QR
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {isDetailed ? (
+                      <>
+                        <MaterialRow
+                          field="kulit9cm"
+                          name="Kulit 9cm"
+                          sublabel="Untuk Mika 50"
+                          count={plannedKulit9cm}
+                          unit="bal"
+                          value={form.kulit9cm}
+                          isPublished={isPublished}
+                          isInputDisabled={isInputDisabled}
+                          onStep={handleStep}
+                          onChange={handleChange}
+                        />
+                        <MaterialRow
+                          field="kulit7cm"
+                          name="Kulit 7cm"
+                          sublabel="Untuk Vakum 25 & 150"
+                          count={plannedKulit7cm}
+                          unit="bal"
+                          value={form.kulit7cm}
+                          isPublished={isPublished}
+                          isInputDisabled={isInputDisabled}
+                          onStep={handleStep}
+                          onChange={handleChange}
+                        />
+                      </>
+                    ) : (
+                      <MaterialRow
+                        field="kulit"
+                        name="Kulit Pangsit"
+                        count={plannedKulit}
+                        unit="bal"
+                        value={form.kulit}
+                        isPublished={isPublished}
+                        isInputDisabled={isInputDisabled}
+                        onStep={handleStep}
+                        onChange={handleChange}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* 4. Saos Dimsum */}
+                <div className="bg-[#FAF8F4]/80 border border-[#EDE8DF] rounded-2xl p-3.5 flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-[#FEF3EC] border border-[#F9D8C2] text-[#B54708] flex items-center justify-center shrink-0">
+                        <Droplets className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <span className="text-xs sm:text-sm font-semibold text-[#2C3E50] block">
+                          Saos Dimsum
+                        </span>
+                        <span className="text-[11px] text-[#556575] block">
+                          Pouch &amp; sachet kemasan bal
+                        </span>
+                      </div>
+                    </div>
+                    {plannedSaos > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EEF5F9] text-[#3A6B80] border border-[#CBDDE6] tabular-nums shrink-0">
+                        {plannedSaos} QR
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {isDetailed ? (
+                      <>
+                        <MaterialRow
+                          field="saosMika"
+                          name="Saos Mika"
+                          sublabel="Untuk Mika 50"
+                          count={plannedSaosMika}
+                          unit="bal"
+                          value={form.saosMika}
+                          isPublished={isPublished}
+                          isInputDisabled={isInputDisabled}
+                          onStep={handleStep}
+                          onChange={handleChange}
+                        />
+                        <MaterialRow
+                          field="saosVakum"
+                          name="Saos Vakum"
+                          sublabel="Untuk Vakum 25 & 150"
+                          count={plannedSaosVakum}
+                          unit="bal"
+                          value={form.saosVakum}
+                          isPublished={isPublished}
+                          isInputDisabled={isInputDisabled}
+                          onStep={handleStep}
+                          onChange={handleChange}
+                        />
+                      </>
+                    ) : (
+                      <MaterialRow
+                        field="saos"
+                        name="Saos Dimsum"
+                        count={plannedSaos}
+                        unit="bal"
+                        value={form.saos}
+                        isPublished={isPublished}
+                        isInputDisabled={isInputDisabled}
+                        onStep={handleStep}
+                        onChange={handleChange}
+                      />
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1236,150 +1509,160 @@ export default function ProductionPlanView() {
             )}
           </CardContent>
         </Card>
+      )}
 
-        {/* KARTU CETAK QR KEMASAN (STIKER 2-LINE) PER BATCH */}
-        <Card className="lg:col-span-5 lg:sticky lg:top-20 border-[#EDE8DF] bg-white shadow-2xs">
-          <CardContent className="p-4 space-y-3.5">
-            <div className="border-b border-[#EDE8DF] pb-2">
-              <h2 className="text-sm font-semibold text-[#2C3E50]">
-                Cetak QR kemasan produk jadi
-              </h2>
-            </div>
-
-            {/* Progres Kemasan (3 Kolom) */}
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              {[
-                { type: 'FG_MIKA', label: 'Mika (50)', printed: printedMikaLots.length, target: targetMikaPacks },
-                { type: 'FG_VAKUM', label: 'Vakum (25)', printed: printedVakumLots.length, target: targetVakumPacks },
-                { type: 'FG_VAKUM_150', label: 'Vakum (150)', printed: printedVakum150Lots.length, target: targetVakum150Packs }
-              ].map((opt) => (
-                <button
-                  key={opt.type}
-                  type="button"
-                  onClick={() => {
-                    setSelectedPkgType(opt.type)
-                    setPkgError('')
-                  }}
-                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                    selectedPkgType === opt.type
-                      ? 'bg-[#EEF5F9] border-[#4685ac] ring-1 ring-[#4685ac]'
-                      : 'bg-[#F5F1EB]/60 border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                  }`}
-                >
-                  <span className="text-[11px] font-bold text-[#556575] block truncate">{opt.label}</span>
-                  <div className="mt-1">
-                    <span className="text-sm sm:text-base font-bold tabular-nums text-[#2C3E50]">
-                      {opt.printed}
-                      <span className="text-[11px] font-normal text-[#556575]"> / {opt.target}</span>
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            {/* Kontrol Jumlah Batch Cetak */}
-            <div className="space-y-2 p-3 bg-[#F5F1EB]/60 rounded-xl border border-[#EDE8DF]">
-              <span className="text-[11px] font-bold text-[#556575] block">
-                Jumlah cetak batch ({selectedPkgMeta.shortLabel})
-              </span>
-
-              <div className="grid grid-cols-3 gap-2">
-                {[50, 100].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setPkgBatchQty(preset)}
-                    className={`min-h-[44px] text-xs font-bold rounded-xl border transition cursor-pointer ${
-                      pkgBatchQty === preset
-                        ? 'bg-[#2C3E50] text-white border-[#2C3E50]'
-                        : 'bg-white text-[#2C3E50] border-[#EDE8DF] hover:bg-[#EDE8DF]'
-                    }`}
-                  >
-                    {preset} Pack
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedRemainingPacks > 0) setPkgBatchQty(selectedRemainingPacks)
-                  }}
-                  disabled={selectedRemainingPacks <= 0}
-                  className="min-h-[44px] text-xs font-bold rounded-xl bg-white text-[#2C3E50] border border-[#EDE8DF] hover:bg-[#EDE8DF] disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer truncate px-1"
-                >
-                  Sisa ({selectedRemainingPacks})
-                </button>
-              </div>
-
-              {/* Stepper Manual */}
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs font-medium text-[#2C3E50]">Atur manual:</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={pkgBatchQty <= 2}
-                    onClick={() => setPkgBatchQty((q) => Math.max(2, q - 2))}
-                    className="w-10 h-10 rounded-xl bg-white border border-[#EDE8DF] flex items-center justify-center font-bold text-[#2C3E50] hover:bg-[#EDE8DF] disabled:opacity-40 cursor-pointer"
-                  >
-                    -2
-                  </button>
-                  <input
-                    type="number"
-                    min="2"
-                    step="2"
-                    value={pkgBatchQty}
-                    onChange={(e) => {
-                      const val = Math.max(0, parseInt(e.target.value, 10) || 0)
-                      setPkgBatchQty(val)
-                    }}
-                    className="w-20 h-10 text-center font-bold tabular-nums text-sm bg-white border border-[#EDE8DF] rounded-xl text-[#2C3E50] focus:outline-none focus:border-[#4685ac]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setPkgBatchQty((q) => q + 2)}
-                    className="w-10 h-10 rounded-xl bg-white border border-[#EDE8DF] flex items-center justify-center font-bold text-[#2C3E50] hover:bg-[#EDE8DF] cursor-pointer"
-                  >
-                    +2
-                  </button>
+      {/* ========================================================================= */}
+      {/* SEGMEN 2: CETAK QR KEMASAN PRODUK JADI (Tab Terfokus)                      */}
+      {/* ========================================================================= */}
+      {activeMainSegment === 'PACKAGING' && (
+        <Card className="w-full border-[#EDE8DF] bg-white shadow-2xs">
+          <CardContent className="p-4 sm:p-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Kiri: Progres Kemasan (3 SKU) */}
+              <div className="lg:col-span-6 space-y-2.5">
+                <span className="text-xs font-semibold text-[#2C3E50] block">
+                  Pilih SKU kemasan
+                </span>
+                <div className="grid grid-cols-3 lg:grid-cols-1 gap-2 text-xs">
+                  {[
+                    { type: 'FG_MIKA', label: 'Dimsum Mika', shortLabel: 'Mika (50)', spec: '50 pcs / mika', printed: printedMikaLots.length, target: targetMikaPacks },
+                    { type: 'FG_VAKUM', label: 'Dimsum Vakum', shortLabel: 'Vakum (25)', spec: '25 pcs / pack', printed: printedVakumLots.length, target: targetVakumPacks },
+                    { type: 'FG_VAKUM_150', label: 'Dimsum Vakum 150', shortLabel: 'Vakum (150)', spec: '150 pcs / pack', printed: printedVakum150Lots.length, target: targetVakum150Packs }
+                  ].map((opt) => (
+                    <button
+                      key={opt.type}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPkgType(opt.type)
+                        setPkgError('')
+                      }}
+                      className={`p-2.5 sm:p-3 rounded-xl border text-left transition cursor-pointer flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1 ${
+                        selectedPkgType === opt.type
+                          ? 'bg-[#EEF5F9] border-[#3A6B80] ring-1 ring-[#3A6B80]'
+                          : 'bg-[#FAF8F4] border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="lg:hidden text-[11px] font-semibold text-[#2C3E50] block truncate">{opt.shortLabel}</span>
+                        <span className="hidden lg:block text-xs font-semibold text-[#2C3E50] truncate">{opt.label}</span>
+                        <span className="hidden lg:block text-[11px] text-[#556575]">{opt.spec}</span>
+                      </div>
+                      <div className="tabular-nums shrink-0">
+                        <span className="text-sm sm:text-base font-bold text-[#2C3E50]">
+                          {opt.printed}
+                          <span className="text-[11px] font-normal text-[#556575]"> / {opt.target}</span>
+                        </span>
+                      </div>
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              {/* Kanan: Kontrol Jumlah Batch Cetak & CTA Tunggal */}
+              <div className="lg:col-span-6 space-y-3.5">
+                <div className="space-y-2.5 p-3.5 bg-[#FAF8F4] rounded-2xl border border-[#EDE8DF]">
+                  <span className="text-xs font-semibold text-[#2C3E50] block">
+                    Jumlah cetak batch ({selectedPkgMeta.shortLabel})
+                  </span>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {[50, 100].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setPkgBatchQty(preset)}
+                        className={`min-h-[44px] text-xs font-semibold rounded-xl border transition cursor-pointer ${
+                          pkgBatchQty === preset
+                            ? 'bg-[#3A6B80] text-white border-[#3A6B80] shadow-xs'
+                            : 'bg-white text-[#2C3E50] border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                        }`}
+                      >
+                        {preset} Pack
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedRemainingPacks > 0) setPkgBatchQty(selectedRemainingPacks)
+                      }}
+                      disabled={selectedRemainingPacks <= 0}
+                      className="min-h-[44px] text-xs font-semibold rounded-xl bg-white text-[#2C3E50] border border-[#EDE8DF] hover:bg-[#F5F1EB] disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer truncate px-1"
+                    >
+                      Sisa ({selectedRemainingPacks})
+                    </button>
+                  </div>
+
+                  {/* Stepper Manual */}
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-xs font-medium text-[#556575]">Atur manual</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={pkgBatchQty <= 2}
+                        onClick={() => setPkgBatchQty((q) => Math.max(2, q - 2))}
+                        className="w-10 h-10 rounded-xl bg-white border border-[#EDE8DF] flex items-center justify-center font-bold text-[#2C3E50] hover:bg-[#F5F1EB] disabled:opacity-40 cursor-pointer"
+                      >
+                        -2
+                      </button>
+                      <input
+                        type="number"
+                        min="2"
+                        step="2"
+                        value={pkgBatchQty}
+                        onChange={(e) => {
+                          const val = Math.max(0, parseInt(e.target.value, 10) || 0)
+                          setPkgBatchQty(val)
+                        }}
+                        className="w-20 h-10 text-center font-bold tabular-nums text-sm bg-white border border-[#EDE8DF] rounded-xl text-[#2C3E50] focus:outline-none focus:border-[#3A6B80]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPkgBatchQty((q) => q + 2)}
+                        className="w-10 h-10 rounded-xl bg-white border border-[#EDE8DF] flex items-center justify-center font-bold text-[#2C3E50] hover:bg-[#F5F1EB] cursor-pointer"
+                      >
+                        +2
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pesan Feedback */}
+                {pkgError && (
+                  <div role="alert" className="p-2.5 bg-[#FDEDEC] border border-[#FADBD8] rounded-xl text-[#9F2F2D] text-xs font-semibold">
+                    {pkgError}
+                  </div>
+                )}
+                {pkgSuccessMsg && (
+                  <div role="status" className="p-2.5 bg-[#EAF5EE] border border-[#CBEAD6] rounded-xl text-[#2F7D5B] text-xs font-semibold">
+                    {pkgSuccessMsg}
+                  </div>
+                )}
+
+                {/* Tombol Cetak Batch */}
+                {isAuthorized ? (
+                  <button
+                    type="button"
+                    disabled={isGeneratingPkg || pkgBatchQty <= 0}
+                    onClick={handlePrintPackagingBatch}
+                    className="w-full min-h-[48px] h-12 rounded-xl bg-[#4685ac] hover:bg-[#3A6B80] active:scale-[0.98] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-[background-color,transform] duration-150 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none"
+                  >
+                    <Printer className="w-4 h-4 text-white" />
+                    <span>
+                      {isGeneratingPkg
+                        ? 'Menerbitkan...'
+                        : `Cetak ${pkgBatchQty} Label ${selectedPkgMeta.shortLabel}`}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 text-center text-xs text-[#556575] font-medium">
+                    Mode baca. Hanya PPIC yang berwenang mencetak QR kemasan.
+                  </div>
+                )}
+              </div>
             </div>
-
-            {/* Pesan Feedback */}
-            {pkgError && (
-              <div role="alert" className="p-2.5 bg-[#FDEDEC] border border-[#FADBD8] rounded-xl text-[#9F2F2D] text-xs font-semibold">
-                {pkgError}
-              </div>
-            )}
-            {pkgSuccessMsg && (
-              <div role="status" className="p-2.5 bg-[#EAF5EE] border border-[#CBEAD6] rounded-xl text-[#2F7D5B] text-xs font-semibold">
-                {pkgSuccessMsg}
-              </div>
-            )}
-
-            {/* Tombol Cetak Batch */}
-            {isAuthorized ? (
-              <button
-                type="button"
-                disabled={isGeneratingPkg || pkgBatchQty <= 0}
-                onClick={handlePrintPackagingBatch}
-                className="w-full min-h-[48px] h-12 rounded-xl bg-[#4685ac] hover:bg-[#3A6B80] active:scale-[0.98] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-[background-color,transform] duration-150 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none"
-              >
-                <Printer className="w-4 h-4 text-white" />
-                <span>
-                  {isGeneratingPkg
-                    ? 'Menerbitkan...'
-                    : `Cetak ${pkgBatchQty} Label ${selectedPkgMeta.shortLabel}`}
-                </span>
-              </button>
-            ) : (
-              <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 text-center text-xs text-[#556575] font-medium">
-                Mode baca. Hanya PPIC yang berwenang mencetak QR kemasan.
-              </div>
-            )}
           </CardContent>
         </Card>
-      </div>
-    )}
+      )}
 
       {/* ========================================================================= */}
       {/* SEGMEN 2: CETAK ULANG QR (Satu Daftar Tunggal & Chip Filter)               */}

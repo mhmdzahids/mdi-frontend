@@ -131,7 +131,7 @@ export default function POSStoreManageView() {
             aria-label="Navigasi Kelola Toko POS"
             className={`grid ${mobileTabGridCols} sm:flex sm:items-center sm:gap-1.5 bg-white sm:bg-transparent rounded-2xl sm:rounded-none border sm:border-0 border-[#EDE8DF] overflow-hidden sm:overflow-visible w-full sm:w-auto`}
           >
-            {tabs.map((tab) => {
+            {tabs.map((tab, idx) => {
               const isActive = effectiveTab === tab.id
               return (
                 <button
@@ -140,15 +140,21 @@ export default function POSStoreManageView() {
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative py-2.5 sm:py-0 sm:h-8 sm:px-3.5 sm:rounded-full sm:border text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap ${
+                  className={`relative pt-2.5 pb-3.5 sm:py-0 sm:h-8 sm:px-3.5 sm:rounded-full sm:border text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap ${
                     isActive
                       ? 'text-[#3A6B80] sm:bg-[#3A6B80] sm:text-white sm:border-[#3A6B80] sm:shadow-2xs'
                       : 'text-[#556575] hover:text-[#2C3E50] sm:bg-white sm:text-[#556575] sm:border-[#EDE8DF] sm:hover:bg-[#FAF8F4] sm:hover:text-[#2C3E50]'
                   }`}
                 >
+                  {idx > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="sm:hidden pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 w-px h-4 bg-[#EDE8DF]"
+                    />
+                  )}
                   <span>{tab.label}</span>
                   {isActive && (
-                    <span className="sm:hidden absolute bottom-0 left-4 right-4 h-1 rounded-full bg-[#3A6B80]" />
+                    <span className="sm:hidden absolute bottom-1.5 left-5 right-5 h-1 rounded-full bg-[#3A6B80]" />
                   )}
                 </button>
               )

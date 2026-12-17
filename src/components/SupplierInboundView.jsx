@@ -197,6 +197,8 @@ export default function SupplierInboundView() {
   const [selectedDate, setSelectedDate] = useState(getTodayStr())
   const [rangeStartDate, setRangeStartDate] = useState(getYesterdayStr())
   const [rangeEndDate, setRangeEndDate] = useState(getTodayStr())
+  const [appliedRange, setAppliedRange] = useState(() => ({ start: getYesterdayStr(), end: getTodayStr() }))
+  const [isLoadingMoreInbound, setIsLoadingMoreInbound] = useState(false)
 
   // Form State Modal Catat Barang Masuk (Awalnya kosong tanpa nilai default)
   const [category, setCategory] = useState('')
@@ -221,11 +223,13 @@ export default function SupplierInboundView() {
 
   const rawSupplierInboundList = useProduction1Store((s) => s.supplierInboundList)
   const supplierInboundList = rawSupplierInboundList || EMPTY_INBOUND_LIST
+  const supplierInboundHasMore = useProduction1Store((s) => s.supplierInboundHasMore)
   const fetchSupplierInbound = useProduction1Store((s) => s.fetchSupplierInbound)
   const createSupplierInbound = useProduction1Store((s) => s.createSupplierInbound)
 
   const rawSupplierOutboundList = useProduction1Store((s) => s.supplierOutboundList)
   const supplierOutboundList = rawSupplierOutboundList || EMPTY_INBOUND_LIST
+  const supplierOutboundHasMore = useProduction1Store((s) => s.supplierOutboundHasMore)
   const fetchSupplierOutbound = useProduction1Store((s) => s.fetchSupplierOutbound)
   const createSupplierOutbound = useProduction1Store((s) => s.createSupplierOutbound)
   const pendingReturns = useProduction1Store((s) => s.pendingReturns) || EMPTY_INBOUND_LIST
@@ -258,105 +262,92 @@ export default function SupplierInboundView() {
   const isFilterActive = filterCategory !== 'ALL' || filterPreset !== 'all'
   const activeFilterCount = (filterCategory !== 'ALL' ? 1 : 0) + (filterPreset !== 'all' ? 1 : 0)
 
-  const loadAllData = useCallback(async () => {
-    setIsLoadingInbound(true)
+  const loadAllData = useCallback(async ({ signal, append = false, inboundOffset = 0, outboundOffset = 0 } = {}) => {
+    if (!append) {
+      setIsLoadingInbound(true)
+    } else {
+      setIsLoadingMoreInbound(true)
+    }
     try {
       const catParam = filterCategory === 'ALL' ? null : filterCategory
-      fetchPendingReturns?.()
+      if (!append) {
+        fetchPendingReturns?.()
+      }
       if (filterPreset === 'recent') {
         await Promise.all([
-          fetchSupplierInbound(getYesterdayStr(), catParam, getTodayStr()),
-          fetchSupplierOutbound(getYesterdayStr(), catParam, getTodayStr())
+          fetchSupplierInbound(getYesterdayStr(), catParam, getTodayStr(), false, { signal }),
+          fetchSupplierOutbound(getYesterdayStr(), catParam, getTodayStr(), false, { signal })
         ])
       } else if (filterPreset === 'range') {
         await Promise.all([
-          fetchSupplierInbound(rangeStartDate, catParam, rangeEndDate),
-          fetchSupplierOutbound(rangeStartDate, catParam, rangeEndDate)
+          fetchSupplierInbound(appliedRange.start, catParam, appliedRange.end, false, { signal }),
+          fetchSupplierOutbound(appliedRange.start, catParam, appliedRange.end, false, { signal })
         ])
       } else if (filterPreset === 'all') {
         await Promise.all([
-          fetchSupplierInbound(null, catParam, null, true),
-          fetchSupplierOutbound(null, catParam, null, true)
+          fetchSupplierInbound(null, catParam, null, true, { limit: 50, offset: inboundOffset, append, signal }),
+          fetchSupplierOutbound(null, catParam, null, true, { limit: 50, offset: outboundOffset, append, signal })
         ])
       } else {
         await Promise.all([
-          fetchSupplierInbound(selectedDate, catParam),
-          fetchSupplierOutbound(selectedDate, catParam)
+          fetchSupplierInbound(selectedDate, catParam, null, false, { signal }),
+          fetchSupplierOutbound(selectedDate, catParam, null, false, { signal })
         ])
       }
     } finally {
-      setIsLoadingInbound(false)
+      if (!signal?.aborted) {
+        setIsLoadingInbound(false)
+        setIsLoadingMoreInbound(false)
+      }
     }
-  }, [fetchSupplierInbound, fetchSupplierOutbound, fetchPendingReturns, filterPreset, filterCategory, rangeStartDate, rangeEndDate, selectedDate])
+  }, [fetchSupplierInbound, fetchSupplierOutbound, fetchPendingReturns, filterPreset, filterCategory, appliedRange, selectedDate])
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      loadAllData()
-    }, 0)
-    return () => clearTimeout(timer)
+    const controller = new AbortController()
+    loadAllData({ signal: controller.signal })
+    return () => controller.abort()
   }, [loadAllData])
+
+  const handleLoadMore = () => {
+    if (isLoadingMoreInbound || filterPreset !== 'all') return
+    loadAllData({
+      append: true,
+      inboundOffset: supplierInboundList.length,
+      outboundOffset: supplierOutboundList.length
+    })
+  }
 
   const applyPreset = (preset) => {
     setFilterPreset(preset)
-    const catParam = filterCategory === 'ALL' ? null : filterCategory
     if (preset === 'recent') {
       const t = getTodayStr()
       const y = getYesterdayStr()
       setSelectedDate(t)
       setRangeStartDate(y)
       setRangeEndDate(t)
-      fetchSupplierInbound(y, catParam, t)
-      fetchSupplierOutbound(y, catParam, t)
+      setAppliedRange({ start: y, end: t })
     } else if (preset === 'today') {
-      const t = getTodayStr()
-      setSelectedDate(t)
-      fetchSupplierInbound(t, catParam)
-      fetchSupplierOutbound(t, catParam)
+      setSelectedDate(getTodayStr())
     } else if (preset === 'yesterday') {
-      const y = getYesterdayStr()
-      setSelectedDate(y)
-      fetchSupplierInbound(y, catParam)
-      fetchSupplierOutbound(y, catParam)
-    } else if (preset === 'single') {
-      fetchSupplierInbound(selectedDate, catParam)
-      fetchSupplierOutbound(selectedDate, catParam)
+      setSelectedDate(getYesterdayStr())
     } else if (preset === 'range') {
-      fetchSupplierInbound(rangeStartDate, catParam, rangeEndDate)
-      fetchSupplierOutbound(rangeStartDate, catParam, rangeEndDate)
-    } else if (preset === 'all') {
-      fetchSupplierInbound(null, catParam, null, true)
-      fetchSupplierOutbound(null, catParam, null, true)
+      setAppliedRange({ start: rangeStartDate, end: rangeEndDate })
     }
   }
 
   const handleFilterCategoryChange = (catId) => {
     setFilterCategory(catId)
-    const catParam = catId === 'ALL' ? null : catId
-    if (filterPreset === 'recent') {
-      fetchSupplierInbound(getYesterdayStr(), catParam, getTodayStr())
-      fetchSupplierOutbound(getYesterdayStr(), catParam, getTodayStr())
-    } else if (filterPreset === 'range') {
-      fetchSupplierInbound(rangeStartDate, catParam, rangeEndDate)
-      fetchSupplierOutbound(rangeStartDate, catParam, rangeEndDate)
-    } else if (filterPreset === 'all') {
-      fetchSupplierInbound(null, catParam, null, true)
-      fetchSupplierOutbound(null, catParam, null, true)
-    } else {
-      fetchSupplierInbound(selectedDate, catParam)
-      fetchSupplierOutbound(selectedDate, catParam)
-    }
   }
 
   const handleResetFilter = () => {
-    setFilterCategory('ALL')
-    setFilterPreset('all')
     const t = getTodayStr()
     const y = getYesterdayStr()
+    setFilterCategory('ALL')
+    setFilterPreset('all')
     setSelectedDate(t)
     setRangeStartDate(y)
     setRangeEndDate(t)
-    fetchSupplierInbound(null, null, null, true)
-    fetchSupplierOutbound(null, null, null, true)
+    setAppliedRange({ start: y, end: t })
   }
 
   // Handler Perubahan Kategori Form Modal
@@ -1838,9 +1829,7 @@ export default function SupplierInboundView() {
                         type="date"
                         value={selectedDate}
                         onChange={(e) => {
-                          setSelectedDate(e.target.value)
-                          const catParam = filterCategory === 'ALL' ? null : filterCategory
-                          if (e.target.value) fetchSupplierInbound(e.target.value, catParam)
+                          if (e.target.value) setSelectedDate(e.target.value)
                         }}
                         className="px-2.5 py-1.5 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:ring-2 focus:ring-[#3A6B80]"
                       />
@@ -1873,8 +1862,7 @@ export default function SupplierInboundView() {
                         type="button"
                         onClick={() => {
                           if (rangeStartDate && rangeEndDate) {
-                            const catParam = filterCategory === 'ALL' ? null : filterCategory
-                            fetchSupplierInbound(rangeStartDate, catParam, rangeEndDate)
+                            setAppliedRange({ start: rangeStartDate, end: rangeEndDate })
                             setIsFilterMenuOpen(false)
                           }
                         }}
@@ -2192,6 +2180,20 @@ export default function SupplierInboundView() {
             </div>
           )}
         </>
+      )}
+
+      {/* Pagination Server-Side: Muat Lebih Banyak (Semua Waktu) */}
+      {activeTab !== 'INVENTORY' && filterPreset === 'all' && (supplierInboundHasMore || supplierOutboundHasMore) && (
+        <div className="pt-2 flex justify-center">
+          <button
+            type="button"
+            disabled={isLoadingMoreInbound}
+            onClick={handleLoadMore}
+            className="h-10 px-4 rounded-xl bg-white border border-[#EDE8DF] hover:bg-[#FAF8F4] text-xs font-semibold text-[#3A6B80] shadow-2xs cursor-pointer transition-colors disabled:opacity-50"
+          >
+            {isLoadingMoreInbound ? 'Memuat...' : 'Muat lebih banyak'}
+          </button>
+        </div>
       )}
 
       {/* Kasus 4: Tab INVENTORY */}

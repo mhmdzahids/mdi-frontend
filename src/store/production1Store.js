@@ -41,6 +41,8 @@ function isPpicOnlyUser(user) {
 }
 
 let autoSyncInterval = null
+let isSyncInFlight = false
+let visibilityHandler = null
 let lastTransitBumbuCount = 0
 
 export function getFgProductMeta(productTypeOrCode = 'FG_MIKA') {
@@ -206,6 +208,12 @@ export const useProduction1Store = create(
       isSyncing: false,
       syncStatus: 'ONLINE', // 'ONLINE' | 'SYNCING' | 'OFFLINE'
       lastSyncedAt: null,
+      custodyLogsHasMore: false,
+      isLoadingCustodyLogs: false,
+      supplierInboundHasMore: false,
+      supplierOutboundHasMore: false,
+      dailyRecapCacheKey: null,
+      dailyRecapFetchedAt: 0,
 
       // Konfigurasi Mode Scan Dinamis (1x vs 2x) & State Machine
       scanModeSettings: {
@@ -3178,13 +3186,27 @@ export const useProduction1Store = create(
         if (!get().isAuthenticated && !get().authToken) return
         if (autoSyncInterval) return
         get().fetchInitialData(true)
+        get().fetchScanModeSettings().catch(() => {})
+
+        if (typeof document !== 'undefined' && !visibilityHandler) {
+          visibilityHandler = () => {
+            if (!document.hidden && (get().isAuthenticated || get().authToken)) {
+              get().fetchInitialData(true)
+            }
+          }
+          document.addEventListener('visibilitychange', visibilityHandler)
+        }
+
         autoSyncInterval = setInterval(() => {
           if (!get().isAuthenticated && !get().authToken) {
             get().stopAutoSync()
             return
           }
+          if (typeof document !== 'undefined' && document.hidden) {
+            return
+          }
           get().fetchInitialData(true)
-        }, 3000)
+        }, 10000)
       },
 
       stopAutoSync: () => {
@@ -3192,10 +3214,79 @@ export const useProduction1Store = create(
           clearInterval(autoSyncInterval)
           autoSyncInterval = null
         }
+        if (typeof document !== 'undefined' && visibilityHandler) {
+          document.removeEventListener('visibilitychange', visibilityHandler)
+          visibilityHandler = null
+        }
+      },
+
+      fetchCustodyLogs: async ({ limit = 150, offset = 0, append = false, silent = false } = {}) => {
+        if (!get().isAuthenticated && !get().authToken) return []
+        if (!silent) {
+          set({ isLoadingCustodyLogs: true })
+        }
+        try {
+          const url = `/api/v1/production1/custody-logs?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}`
+          const resLogs = await apiFetch(url, { silent })
+          if (!resLogs.ok) return []
+          const text = await resLogs.text()
+          let dbLogs = []
+          try {
+            dbLogs = JSON.parse(text)
+          } catch {
+            // ignore non-json
+          }
+          if (!Array.isArray(dbLogs)) return []
+          const mappedLogs = dbLogs.map((lg) => ({
+            logId: lg.log_id,
+            lotCode: lg.lot_qr_code,
+            actionType: lg.action_type,
+            stationId: lg.station_id,
+            targetStation: lg.target_station,
+            userId: lg.user_id,
+            userRole: lg.user_role_active,
+            notes: lg.notes,
+            rawTimestamp: lg.timestamp,
+            createdAtIso: lg.timestamp,
+            timestamp: lg.timestamp
+              ? new Date(lg.timestamp.endsWith('Z') ? lg.timestamp : lg.timestamp + 'Z').toLocaleTimeString('id-ID', { hour12: false })
+              : '--:--:--'
+          }))
+
+          set((state) => {
+            if (!append) {
+              return {
+                custodyLogs: mappedLogs,
+                custodyLogsHasMore: dbLogs.length >= limit
+              }
+            }
+            const existingIds = new Set(state.custodyLogs.map((item) => item.logId))
+            const merged = [...state.custodyLogs]
+            mappedLogs.forEach((item) => {
+              if (!existingIds.has(item.logId)) {
+                existingIds.add(item.logId)
+                merged.push(item)
+              }
+            })
+            return {
+              custodyLogs: merged,
+              custodyLogsHasMore: dbLogs.length >= limit
+            }
+          })
+          return mappedLogs
+        } catch {
+          return []
+        } finally {
+          if (!silent) {
+            set({ isLoadingCustodyLogs: false })
+          }
+        }
       },
 
       fetchInitialData: async (isSilent = false) => {
         if (!get().isAuthenticated && !get().authToken) return
+        if (isSyncInFlight) return
+        isSyncInFlight = true
         if (!isSilent) {
           set({ isSyncing: true })
         }
@@ -3238,7 +3329,11 @@ export const useProduction1Store = create(
         }
 
         try {
-          const resPlan = await apiFetch('/api/v1/production1/plans/active', { silent: isSilent })
+          const [resPlan, resLots] = await Promise.all([
+            apiFetch('/api/v1/production1/plans/active', { silent: isSilent }),
+            apiFetch('/api/v1/production1/lots', { silent: isSilent })
+          ])
+
           if (resPlan.ok) {
             const activePlan = await resPlan.json().catch(() => null)
             if (activePlan) {
@@ -3285,12 +3380,7 @@ export const useProduction1Store = create(
               }
             }
           }
-        } catch {
-          // ignore plan fetch error
-        }
 
-        try {
-          const resLots = await apiFetch('/api/v1/production1/lots', { silent: isSilent })
           if (resLots.ok) {
             const text = await resLots.text()
             let dbLots = []
@@ -3589,43 +3679,24 @@ export const useProduction1Store = create(
             }
           }
 
-          const resLogs = await apiFetch('/api/v1/production1/custody-logs', { silent: isSilent })
-          if (resLogs.ok) {
-            const text = await resLogs.text()
-            let dbLogs = []
-            try {
-              dbLogs = JSON.parse(text)
-            } catch {
-              // ignore non-json
-            }
-            if (Array.isArray(dbLogs)) {
-              const mappedLogs = dbLogs.map((lg) => ({
-                logId: lg.log_id,
-                lotCode: lg.lot_qr_code,
-                actionType: lg.action_type,
-                stationId: lg.station_id,
-                targetStation: lg.target_station,
-                userId: lg.user_id,
-                userRole: lg.user_role_active,
-                notes: lg.notes,
-                rawTimestamp: lg.timestamp,
-                createdAtIso: lg.timestamp,
-                timestamp: lg.timestamp
-                  ? new Date(lg.timestamp.endsWith('Z') ? lg.timestamp : lg.timestamp + 'Z').toLocaleTimeString('id-ID', { hour12: false })
-                  : '--:--:--'
-              }))
-              set({ custodyLogs: mappedLogs })
-            }
+          // Segarkan riwayat hanya jika halaman Riwayat sedang aktif terbuka
+          const stNow = get()
+          const isLogsActive =
+            !stNow.isAdminActive &&
+            !stNow.isProfileActive &&
+            ((stNow.activeProductionStage === 'PROD_1' && stNow.activeStation === 'LOGS') ||
+              (stNow.activeProductionStage === 'PROD_2' && stNow.activeProd2Tab === 'LOGS'))
+          if (isLogsActive) {
+            get().fetchCustodyLogs({ limit: 150, offset: 0, append: false, silent: true }).catch(() => {})
           }
-
-          // Muat konfigurasi mode scan
-          get().fetchScanModeSettings().catch(() => {})
 
           const syncTime = new Date().toLocaleTimeString('id-ID', { hour12: false })
           set({ isSyncing: false, syncStatus: 'ONLINE', lastSyncedAt: syncTime })
         } catch (err) {
           console.warn('[MES Sync] Backend offline, data aman di localStorage:', err)
           set({ isSyncing: false, syncStatus: 'OFFLINE' })
+        } finally {
+          isSyncInFlight = false
         }
       },
 
@@ -4370,7 +4441,8 @@ export const useProduction1Store = create(
         }
       },
 
-      fetchSupplierInbound: async (dateStr = null, category = null, endDateStr = null, allTime = false) => {
+      fetchSupplierInbound: async (dateStr = null, category = null, endDateStr = null, allTime = false, options = {}) => {
+        const { limit = null, offset = 0, append = false, signal = undefined } = options || {}
         try {
           let url = '/api/v1/production1/supplier-inbound'
           const params = []
@@ -4383,17 +4455,37 @@ export const useProduction1Store = create(
             params.push(`inbound_date=${encodeURIComponent(dateStr)}`)
           }
           if (category) params.push(`category=${encodeURIComponent(category)}`)
+          if (limit !== null && limit !== undefined) {
+            params.push(`limit=${encodeURIComponent(limit)}`)
+            params.push(`offset=${encodeURIComponent(offset)}`)
+          }
           if (params.length > 0) url += `?${params.join('&')}`
 
-          const res = await apiFetch(url)
+          const res = await apiFetch(url, signal ? { signal } : {})
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}))
             throw new Error(errData.detail || `Server error (${res.status})`)
           }
           const data = await res.json()
-          set({ supplierInboundList: Array.isArray(data) ? data : [] })
-          return data
+          const rows = Array.isArray(data) ? data : []
+          const hasMore = Boolean(limit && rows.length >= limit)
+          set((state) => {
+            if (!append) {
+              return { supplierInboundList: rows, supplierInboundHasMore: hasMore }
+            }
+            const seen = new Set(state.supplierInboundList.map((item) => item.inbound_id))
+            const merged = [...state.supplierInboundList]
+            rows.forEach((item) => {
+              if (!seen.has(item.inbound_id)) {
+                seen.add(item.inbound_id)
+                merged.push(item)
+              }
+            })
+            return { supplierInboundList: merged, supplierInboundHasMore: hasMore }
+          })
+          return rows
         } catch (err) {
+          if (err?.name === 'AbortError') return null
           console.error('Gagal mengambil data inbound supplier:', err)
           return []
         }
@@ -4442,7 +4534,8 @@ export const useProduction1Store = create(
         }
       },
 
-      fetchSupplierOutbound: async (dateStr = null, category = null, endDateStr = null, allTime = false) => {
+      fetchSupplierOutbound: async (dateStr = null, category = null, endDateStr = null, allTime = false, options = {}) => {
+        const { limit = null, offset = 0, append = false, signal = undefined } = options || {}
         try {
           let url = '/api/v1/production1/supplier-outbound'
           const params = []
@@ -4455,17 +4548,37 @@ export const useProduction1Store = create(
             params.push(`outbound_date=${encodeURIComponent(dateStr)}`)
           }
           if (category) params.push(`category=${encodeURIComponent(category)}`)
+          if (limit !== null && limit !== undefined) {
+            params.push(`limit=${encodeURIComponent(limit)}`)
+            params.push(`offset=${encodeURIComponent(offset)}`)
+          }
           if (params.length > 0) url += `?${params.join('&')}`
 
-          const res = await apiFetch(url)
+          const res = await apiFetch(url, signal ? { signal } : {})
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}))
             throw new Error(errData.detail || `Server error (${res.status})`)
           }
           const data = await res.json()
-          set({ supplierOutboundList: Array.isArray(data) ? data : [] })
-          return data
+          const rows = Array.isArray(data) ? data : []
+          const hasMore = Boolean(limit && rows.length >= limit)
+          set((state) => {
+            if (!append) {
+              return { supplierOutboundList: rows, supplierOutboundHasMore: hasMore }
+            }
+            const seen = new Set(state.supplierOutboundList.map((item) => item.outbound_id))
+            const merged = [...state.supplierOutboundList]
+            rows.forEach((item) => {
+              if (!seen.has(item.outbound_id)) {
+                seen.add(item.outbound_id)
+                merged.push(item)
+              }
+            })
+            return { supplierOutboundList: merged, supplierOutboundHasMore: hasMore }
+          })
+          return rows
         } catch (err) {
+          if (err?.name === 'AbortError') return null
           console.error('Gagal mengambil data outbound supplier:', err)
           return []
         }
@@ -4647,7 +4760,14 @@ export const useProduction1Store = create(
         }
       },
 
-      fetchDailyRecap: async (dateStr = null, endDateStr = null) => {
+      fetchDailyRecap: async (dateStr = null, endDateStr = null, options = {}) => {
+        const { force = false } = options || {}
+        const cacheKey = `${dateStr || 'TODAY'}__${endDateStr || ''}`
+        const cachedData = get().dailyRecapData
+        const fetchedAt = get().dailyRecapFetchedAt || 0
+        if (!force && cachedData && get().dailyRecapCacheKey === cacheKey && Date.now() - fetchedAt < 15000) {
+          return cachedData
+        }
         try {
           let url = '/api/v1/production1/daily-recap'
           const params = []
@@ -4664,7 +4784,11 @@ export const useProduction1Store = create(
             throw new Error(errData.detail || `Server error (${res.status})`)
           }
           const data = await res.json()
-          set({ dailyRecapData: data })
+          set({
+            dailyRecapData: data,
+            dailyRecapCacheKey: cacheKey,
+            dailyRecapFetchedAt: Date.now()
+          })
           return data
         } catch (err) {
           console.error('Gagal mengambil rekapitulasi harian PPIC:', err)

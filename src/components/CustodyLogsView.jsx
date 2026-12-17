@@ -238,11 +238,13 @@ export default function CustodyLogsView() {
   const isSupervisorUser = useProduction1Store((s) => s.isSupervisorUser)
   const rawLogs = useProduction1Store((s) => s.custodyLogs)
   const isSyncing = useProduction1Store((s) => s.isSyncing)
-  const fetchInitialData = useProduction1Store((s) => s.fetchInitialData)
+  const isLoadingCustodyLogs = useProduction1Store((s) => s.isLoadingCustodyLogs)
+  const custodyLogsHasMore = useProduction1Store((s) => s.custodyLogsHasMore)
+  const fetchCustodyLogs = useProduction1Store((s) => s.fetchCustodyLogs)
 
   useEffect(() => {
-    fetchInitialData?.(true)
-  }, [fetchInitialData])
+    fetchCustodyLogs?.({ limit: 150, offset: 0, append: false, silent: false })
+  }, [fetchCustodyLogs])
 
   const isSupervisor =
     userRole !== 'OPERATOR' &&
@@ -786,7 +788,7 @@ export default function CustodyLogsView() {
       )}
 
       {/* 5. Daftar Riwayat Aktivitas */}
-      {isSyncing && rawLogs.length === 0 ? (
+      {(isSyncing || isLoadingCustodyLogs) && rawLogs.length === 0 ? (
         /* Skeleton Loader saat data pertama kali dimuat */
         <div className="space-y-2 pt-2">
           {[1, 2, 3, 4].map((i) => (
@@ -1304,9 +1306,27 @@ export default function CustodyLogsView() {
               </div>
             </div>
           )}
+          {custodyLogsHasMore && safeCurrentPage >= totalPages && (
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                disabled={isLoadingCustodyLogs}
+                onClick={() =>
+                  fetchCustodyLogs?.({
+                    limit: 150,
+                    offset: rawLogs.length,
+                    append: true,
+                    silent: false
+                  })
+                }
+                className="h-10 px-4 rounded-xl bg-white border border-[#EDE8DF] hover:bg-[#FAF8F4] text-xs font-semibold text-[#3A6B80] shadow-2xs cursor-pointer transition-colors disabled:opacity-50"
+              >
+                {isLoadingCustodyLogs ? 'Memuat...' : 'Muat riwayat lebih lama'}
+              </button>
+            </div>
+          )}
         </div>
       )}
-
 
       {/* 8. Bottom Sheet Perjalanan Lengkap Satu Kode (Lifecycle Timeline) */}
       <Modal
