@@ -39,6 +39,10 @@ export function getHashFromState(
 
   if (stage === 'PROD_2') {
     switch (prod2Tab) {
+      case 'PPIC_SALES':
+        return '#/ppic/penjualan'
+      case 'PPIC_FG_STOCK':
+        return '#/ppic/stok-jadi'
       case 'ASSEMBLY':
         return '#/prod2/assembly'
       case 'INBOUND':
@@ -175,6 +179,14 @@ export function getStateFromHash(hash) {
     return { stage: 'PROD_2', prod2Tab: 'INBOUND' }
   }
 
+  // Rute Analitik & Stok PPIC (Read-Only)
+  if (clean === 'ppic/penjualan') {
+    return { stage: 'PROD_2', prod2Tab: 'PPIC_SALES' }
+  }
+  if (clean === 'ppic/stok-jadi') {
+    return { stage: 'PROD_1', station: 'SUMMARY' }
+  }
+
   // Rute Produksi 1 & Navigasi Umum
   if (clean === 'pos/antrean' || clean === 'pos/queue') {
     return { stage: 'PROD_2', prod2Tab: 'POS_QUEUE' }
@@ -254,8 +266,8 @@ export function useHashNavigation() {
   const currentUser = useProduction1Store((s) => s.currentUser)
   const isSuperAdmin = Boolean(currentUser?.is_superadmin)
 
-  const authToken = useProduction1Store((s) => s.authToken)
-  const isAuthenticated = Boolean(authToken)
+  const isAuthenticated = useProduction1Store((s) => s.isAuthenticated)
+  const authChecked = useProduction1Store((s) => s.authChecked)
 
   const activePrintModal = useProduction1Store((s) => s.activePrintModal)
   const isCameraScannerOpen = useProduction1Store((s) => s.isCameraScannerOpen)
@@ -264,6 +276,7 @@ export function useHashNavigation() {
 
   // 1. Initial Mount & Autentikasi: Tangani rute saat halaman dibuka/refresh
   useEffect(() => {
+    if (!authChecked) return
     if (!isAuthenticated) {
       if (window.location.hash !== '#/login') {
         window.history.replaceState({ isLogin: true }, '', '#/login')
@@ -323,7 +336,7 @@ export function useHashNavigation() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated])
+  }, [authChecked, isAuthenticated])
 
   // 2. Sinkronkan perpindahan stasiun internal ke URL Hash (pushState)
   useEffect(() => {
@@ -379,7 +392,7 @@ export function useHashNavigation() {
   useEffect(() => {
     const handlePopState = () => {
       const state = useProduction1Store.getState()
-      const isAuth = Boolean(state.authToken)
+      const isAuth = Boolean(state.isAuthenticated || state.authToken)
       const isSuper = Boolean(state.currentUser?.is_superadmin)
 
       // A. Jika ada modal yang sedang terbuka saat Back ditekan, tutup modal tersebut

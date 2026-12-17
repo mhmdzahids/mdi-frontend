@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useProduction1Store } from '../store/production1Store'
-import { filterAndSortLots, groupLotsByDay } from '../utils/dateFilter'
+import { filterAndSortLots, groupLotsByDay, getTodayWibStr } from '../utils/dateFilter'
 import { PrinterIcon, ScanIcon, MinusIcon, PlusIcon } from './Icons'
 import BatchPrintSelectionBar from './BatchPrintSelectionBar'
 import { useLotMultiSelect } from '../hooks/useLotMultiSelect'
@@ -14,6 +14,7 @@ import { groupStationLots, getLotSemanticBadge } from '../utils/scanMode'
 import { canOpenQr, canManualDispatch, canExportExcel } from '../utils/permissions'
 import { exportStationLotsExcel } from '../utils/excelExport'
 import ScanActionBar from './ScanActionBar'
+import StationRawMaterialList from './StationRawMaterialList'
 
 function SeasoningLotCard({
   lot,
@@ -209,7 +210,7 @@ export default function SeasoningStation() {
     exportStationLotsExcel({
       stationName: 'Divisi Bumbu Sparta',
       divisionCode: 'BUMBU',
-      dateStr: new Date().toISOString().slice(0, 10),
+      dateStr: getTodayWibStr(),
       lots: activeSeasoningTab === 'BAHAN' ? rawMaterialLots : outputSackLots,
       operatorName: operatorName || operatorId || 'Operator Bumbu'
     })
@@ -360,6 +361,21 @@ export default function SeasoningStation() {
 
       {activeSeasoningTab === 'KARUNG' ? (
         <>
+          {incomingRawLots.length > 0 && (
+            <div className="bg-[#FAF4E6] border border-[#F3E5C1] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#8F6A16]">
+                Ada {incomingRawLots.length} kiriman bahan baku menunggu scan terima
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveSeasoningTab('BAHAN')}
+                className="px-2.5 py-1 rounded-lg bg-[#8F6A16] hover:bg-[#7A5912] text-white font-semibold text-[11px] cursor-pointer shrink-0"
+              >
+                Lihat
+              </button>
+            </div>
+          )}
+
           {transitLots.length > 0 && (
             <div className="bg-[#FAF4E6] border border-[#F3E5C1] text-[#A8862E] rounded-xl p-3 text-center text-xs font-semibold">
               {transitLots.length} karung sedang diantar ke mixer
@@ -659,41 +675,16 @@ export default function SeasoningStation() {
                 )}
               </div>
 
-              {availableRawMaterials.length === 0 ? (
-                <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-5 text-center text-[#6B7B8D] text-xs">
-                  Belum ada bahan baku di ruangan.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {availableRawMaterials.map((item) => (
-                    <div
-                      key={item.lotCode}
-                      className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-bold text-[#2C3E50] text-xs block truncate">
-                          {item.itemName || 'Bahan Baku'}
-                        </span>
-                        <span className="font-mono text-[11px] text-[#6B7B8D] block">
-                          {item.lotCode}
-                        </span>
-                        <span className="text-[11px] text-[#6B7B8D] mt-0.5 block">
-                          Tersedia: <strong className="text-[#2C3E50] tabular-nums font-bold">{item.quantity}</strong> {item.unit || 'KG'}
-                        </span>
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => handleOpenRawModal(item)}
-                      >
-                        Gunakan
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <StationRawMaterialList
+                items={availableRawMaterials.map((item) => ({
+                  key: item.lotCode,
+                  lotCode: item.lotCode,
+                  itemName: item.itemName || 'Bahan Baku',
+                  quantity: item.quantity,
+                  unit: item.unit || 'KG',
+                  onUse: () => handleOpenRawModal(item)
+                }))}
+              />
             </CardContent>
           </Card>
         </div>

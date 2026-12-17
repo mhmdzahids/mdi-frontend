@@ -23,6 +23,15 @@ const DEFAULT_PRODUCTS = [
     description: 'Dimsum beku isi 25 pcs kemasan vakum menggunakan kulit pangsit 7 cm.',
     spec: '25 Pcs / Pack',
     isDisplayActive: true
+  },
+  {
+    id: 'FG_VAKUM_150',
+    name: 'Dimsum Vakum 150',
+    description: 'Dimsum beku isi 150 pcs kemasan vakum menggunakan kulit 7 cm.',
+    spec: '150 Pcs / Pack',
+    price: 120000,
+    is_active: true,
+    isDisplayActive: true
   }
 ]
 
@@ -94,10 +103,19 @@ export default function ProductsView({ embedded = false }) {
   const totalStagedAll = inventoryList.reduce((acc, it) => acc + (it.staged_from_kitchen || 0), 0)
   const totalSoldAll = inventoryList.reduce((acc, it) => acc + (it.sold_today || 0), 0)
 
+  const [verifyError, setVerifyError] = useState('')
   const handleSubmitVerification = async (status) => {
-    if (waveQty <= 0) return
+    if (isSubmitting || waveQty <= 0) return
+    setVerifyError('')
     if (status === 'ONHOLD' && !verificationNotes.trim()) {
-      alert('Mohon cantumkan alasan atau catatan untuk status onhold.')
+      setVerifyError('Mohon cantumkan alasan atau catatan untuk status Onhold.')
+      return
+    }
+    const prodName = products.find((p) => p.id === selectedProductId)?.name || selectedProductId
+    const confirmMsg = status === 'ACC'
+      ? `Masukkan ${waveQty} pack ${prodName} ke stok siap jual POS?`
+      : `Tandai ${waveQty} pack ${prodName} sebagai Onhold (audit)?`
+    if (typeof window !== 'undefined' && !window.confirm(confirmMsg)) {
       return
     }
 
@@ -341,6 +359,12 @@ export default function ProductsView({ embedded = false }) {
               />
             </div>
 
+            {verifyError && (
+              <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {verifyError}
+              </div>
+            )}
+
             {/* DUA TOMBOL KEPUTUSAN UTAMA: ACC VS ONHOLD */}
             <div className="grid grid-cols-2 gap-2 pt-2">
               <button
@@ -397,7 +421,12 @@ export default function ProductsView({ embedded = false }) {
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-[#2C3E50]">
-                            {log.productId === 'FG_MIKA' ? 'Dimsum Mika' : 'Dimsum Vakum'}
+                            {products.find((p) => p.id === log.productId)?.name ||
+                              (log.productId === 'FG_MIKA'
+                                ? 'Dimsum Mika'
+                                : log.productId === 'FG_VAKUM_150'
+                                ? 'Dimsum Vakum 150'
+                                : 'Dimsum Vakum')}
                           </span>
                           <span className="font-semibold text-[#2C3E50] bg-white border border-[#EDE8DF] px-2 py-0.5 rounded-md text-[11px] tabular-nums">
                             {log.qty} pack
@@ -428,37 +457,283 @@ export default function ProductsView({ embedded = false }) {
           </Card>
         )}
       {/* LIST KATALOG PRODUK */}
-      <div className={embedded ? 'space-y-3' : 'space-y-2.5'}>
+      {embedded ? (
+        <div className="space-y-3">
+          {/* Tabel Operasional Desktop (lg+) */}
+          <div className="hidden lg:block bg-white border border-[#EDE8DF] rounded-2xl shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
+                    <th className="py-3 px-4">Produk</th>
+                    {canViewPrice && <th className="py-3 px-4 text-right">Harga &amp; Diskon</th>}
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EDE8DF]">
+                  {products.map((product) => {
+                    const isPriceEmpty = !product.price || product.price <= 0
+                    const isProductActive = Boolean(product.is_active ?? product.isDisplayActive)
+
+                    return (
+                      <tr
+                        key={product.id}
+                        onClick={() => openProductEdit(product.id)}
+                        className="hover:bg-[#FAF8F4] transition-colors cursor-pointer"
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#F5F1EB] border border-[#EDE8DF] shrink-0 flex items-center justify-center">
+                              {product.thumbnail_url || product.image_url ? (
+                                <img
+                                  src={product.thumbnail_url || product.image_url}
+                                  alt={product.name}
+                                  loading="lazy"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <Package className="w-5 h-5 text-[#8C9BA8] stroke-[1.5]" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-xs text-[#2C3E50] truncate">
+                                {product.name}
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                {product.spec && (
+                                  <span className="text-[11px] text-[#556575]">{product.spec}</span>
+                                )}
+                                {product.stock_online != null && (
+                                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#EEF5F9] text-[#3A6B80] border border-[#CBDDE6] tabular-nums">
+                                    Web: {product.stock_online} pack
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        {canViewPrice && (
+                          <td className="py-3 px-4 text-right tabular-nums whitespace-nowrap">
+                            {!isPriceEmpty ? (
+                              product.is_discount && (product.original_price || product.price) ? (
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  {product.original_price && product.original_price > product.price && (
+                                    <span className="text-[11px] text-[#556575] line-through">
+                                      Rp {new Intl.NumberFormat('id-ID').format(product.original_price)}
+                                    </span>
+                                  )}
+                                  <span className="font-semibold text-[#216347]">
+                                    Rp {new Intl.NumberFormat('id-ID').format(product.price)}
+                                  </span>
+                                  {product.discount_percent > 0 && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-red-100 text-red-700">
+                                      -{product.discount_percent}%
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="font-semibold text-[#2C3E50]">
+                                  Rp {new Intl.NumberFormat('id-ID').format(product.price)}
+                                </span>
+                              )
+                            ) : (
+                              <span className="text-[#556575] font-normal">Belum ada harga</span>
+                            )}
+                          </td>
+                        )}
+
+                        <td className="py-3 px-4 text-center">
+                          <button
+                            type="button"
+                            disabled={isPriceEmpty}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              toggleCatalogProductDisplay(product.id)
+                            }}
+                            title={isPriceEmpty ? 'Isi harga dulu untuk mengaktifkan' : 'Ubah status aktif produk'}
+                            className={`h-8 min-w-[68px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                              isPriceEmpty
+                                ? 'bg-[#EDE8DF] text-[#8C9BA8] cursor-not-allowed opacity-60'
+                                : isProductActive
+                                ? 'bg-[#E8F5E9] text-[#2E7D32] hover:bg-[#C8E6C9] cursor-pointer'
+                                : 'bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer'
+                            }`}
+                          >
+                            {isProductActive ? 'Aktif' : 'Nonaktif'}
+                          </button>
+                        </td>
+
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {canEditPrice && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setSelectedDiscountProduct(product)
+                                  setIsDiscountModalOpen(true)
+                                }}
+                                className={`h-8 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                  product.is_discount
+                                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-200'
+                                    : 'bg-[#FAF8F4] hover:bg-[#EDE8DF] text-[#556575] border border-[#EDE8DF]'
+                                }`}
+                              >
+                                <Tag className="w-3.5 h-3.5" />
+                                <span>{product.is_discount ? 'Edit Diskon' : 'Pasang Diskon'}</span>
+                              </button>
+                            )}
+                            <ChevronRight className="w-4 h-4 text-[#8C9BA8]" aria-hidden="true" />
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Kartu Ringkas Mobile (< lg) */}
+          <div className="lg:hidden space-y-2.5">
+            {products.map((product) => {
+              const isPriceEmpty = !product.price || product.price <= 0
+              const isProductActive = Boolean(product.is_active ?? product.isDisplayActive)
+
+              return (
+                <div
+                  key={product.id}
+                  onClick={() => openProductEdit(product.id)}
+                  className="bg-white border border-[#EDE8DF] hover:border-[#D5CEBF] rounded-2xl p-3.5 shadow-2xs transition-colors cursor-pointer active:scale-[0.99] space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-[#F5F1EB] border border-[#EDE8DF] shrink-0 flex items-center justify-center">
+                        {product.thumbnail_url || product.image_url ? (
+                          <img
+                            src={product.thumbnail_url || product.image_url}
+                            alt={product.name}
+                            loading="lazy"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Package className="w-6 h-6 text-[#8C9BA8] stroke-[1.5]" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0">
+                        <h3 className="font-semibold text-sm text-[#1E293B] truncate">
+                          {product.name}
+                        </h3>
+                        {product.spec && (
+                          <span className="text-[11px] text-[#6B7B8D] block mt-0.5">
+                            {product.spec}
+                          </span>
+                        )}
+                        {canViewPrice && (
+                          <div className="mt-1 flex items-center gap-1.5 flex-wrap tabular-nums">
+                            {!isPriceEmpty ? (
+                              product.is_discount && (product.original_price || product.price) ? (
+                                <>
+                                  <span className="text-xs font-semibold text-[#216347]">
+                                    Rp {new Intl.NumberFormat('id-ID').format(product.price)}
+                                  </span>
+                                  {product.original_price && product.original_price > product.price && (
+                                    <span className="text-[11px] text-[#556575] line-through">
+                                      Rp {new Intl.NumberFormat('id-ID').format(product.original_price)}
+                                    </span>
+                                  )}
+                                  {product.discount_percent > 0 && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-red-100 text-red-700">
+                                      -{product.discount_percent}%
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-xs font-semibold text-[#1E293B]">
+                                  Rp {new Intl.NumberFormat('id-ID').format(product.price)}
+                                </span>
+                              )
+                            ) : (
+                              <span className="text-xs text-[#556575]">Belum ada harga</span>
+                            )}
+                            {product.stock_online != null && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#EEF5F9] text-[#3A6B80] border border-[#CBDDE6]">
+                                Web: {product.stock_online} pack
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <ChevronRight className="w-4 h-4 text-[#8C9BA8] shrink-0" aria-hidden="true" />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-[#EDE8DF]">
+                    {canEditPrice && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelectedDiscountProduct(product)
+                          setIsDiscountModalOpen(true)
+                        }}
+                        className={`h-8 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                          product.is_discount
+                            ? 'bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-200'
+                            : 'bg-[#FAF8F4] hover:bg-[#EDE8DF] text-[#556575] border border-[#EDE8DF]'
+                        }`}
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                        <span>{product.is_discount ? 'Edit Diskon' : 'Pasang Diskon'}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isPriceEmpty}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleCatalogProductDisplay(product.id)
+                      }}
+                      title={isPriceEmpty ? 'Isi harga dulu untuk mengaktifkan' : 'Ubah status aktif produk'}
+                      className={`h-8 min-w-[68px] px-3 rounded-full text-xs font-semibold transition-colors ${
+                        isPriceEmpty
+                          ? 'bg-[#EDE8DF] text-[#8C9BA8] cursor-not-allowed opacity-60'
+                          : isProductActive
+                          ? 'bg-[#E8F5E9] text-[#2E7D32] hover:bg-[#C8E6C9] cursor-pointer'
+                          : 'bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer'
+                      }`}
+                    >
+                      {isProductActive ? 'Aktif' : 'Nonaktif'}
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+      <div className="space-y-2.5">
         {!canViewWarehouseStock ? (
-          embedded ? (
-            <div className="flex items-center justify-between gap-2 px-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <Package className="w-4 h-4 text-[#3A6B80] shrink-0" />
-                <h2 className="text-sm font-semibold text-[#2C3E50]">
-                  Katalog produk ({products.length})
-                </h2>
-              </div>
-              <span className="text-xs text-[#556575] hidden sm:inline">
-                Klik produk untuk ubah harga, foto, atau status jual
-              </span>
-            </div>
-          ) : (
-            <div className="px-1">
-              <h1 className="text-sm sm:text-base font-bold text-[#2C3E50] font-heading">
-                Katalog Harga &amp; Diskon
-              </h1>
-              <p className="text-xs text-[#6B7B8D]">
-                Pilih produk untuk ubah harga, foto, atau status jual.
-              </p>
-            </div>
-          )
+          <div className="px-1">
+            <h1 className="text-sm sm:text-base font-bold text-[#2C3E50] font-heading">
+              Katalog Harga &amp; Diskon
+            </h1>
+            <p className="text-xs text-[#6B7B8D]">
+              Pilih produk untuk ubah harga, foto, atau status jual.
+            </p>
+          </div>
         ) : (
           <span className="text-sm font-semibold text-[#2C3E50] block px-1">
             Katalog produk POS
           </span>
         )}
 
-        <div className={embedded ? 'grid grid-cols-1 md:grid-cols-2 gap-3' : 'space-y-2.5'}>
+        <div className="space-y-2.5">
           {products.map((product) => {
             const isPriceEmpty = !product.price || product.price <= 0
             const isProductActive = Boolean(product.is_active ?? product.isDisplayActive)
@@ -590,6 +865,7 @@ export default function ProductsView({ embedded = false }) {
           })}
         </div>
         </div>
+      )}
       </div>
       </div>
 

@@ -13,6 +13,8 @@ import TopProgressBar from './components/TopProgressBar'
 import Production2View from './components/Production2View'
 import ProductionPlanView from './components/ProductionPlanView'
 import PpicDailySummaryView from './components/PpicDailySummaryView'
+import PpicSalesReportView from './components/PpicSalesReportView'
+import PpicFinishedGoodsView from './components/PpicFinishedGoodsView'
 import SupplierInboundView from './components/SupplierInboundView'
 import ProfileView from './components/ProfileView'
 import AdminView from './components/admin/AdminView'
@@ -60,9 +62,10 @@ export default function App() {
   const stopAutoSync = useProduction1Store((s) => s.stopAutoSync)
   const syncStatus = useProduction1Store((s) => s.syncStatus)
   const userRole = useProduction1Store((s) => s.userRole)
-  const authToken = useProduction1Store((s) => s.authToken)
+  const isAuthenticated = useProduction1Store((s) => s.isAuthenticated)
+  const authChecked = useProduction1Store((s) => s.authChecked)
+  const hydrateSession = useProduction1Store((s) => s.hydrateSession)
   const currentUser = useProduction1Store((s) => s.currentUser)
-  const fetchCurrentUserProfile = useProduction1Store((s) => s.fetchCurrentUserProfile)
   const isDevMode = useProduction1Store((s) => s.isDevMode)
   const processUniversalBarcode = useProduction1Store((s) => s.processUniversalBarcode)
 
@@ -122,13 +125,13 @@ export default function App() {
   useHashNavigation()
 
   useEffect(() => {
-    if (authToken && fetchCurrentUserProfile) {
-      fetchCurrentUserProfile()
+    if (hydrateSession) {
+      hydrateSession()
     }
-  }, [authToken, fetchCurrentUserProfile])
+  }, [hydrateSession])
 
   useEffect(() => {
-    if (!authToken) {
+    if (!isAuthenticated) {
       stopAutoSync()
       return
     }
@@ -136,7 +139,7 @@ export default function App() {
     return () => {
       stopAutoSync()
     }
-  }, [authToken, startAutoSync, stopAutoSync])
+  }, [isAuthenticated, startAutoSync, stopAutoSync])
 
   // Global listener untuk Scanner Barcode Fisik (Hardware Gun / Ring Scanner)
   const barcodeBufferRef = useRef('')
@@ -170,8 +173,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [processUniversalBarcode])
 
+  if (!authChecked) {
+    return (
+      <div className="w-full min-h-screen min-h-[100dvh] bg-[var(--canvas)] flex items-center justify-center">
+        <div className="w-8 h-8 rounded-full border-3 border-[#E6DFD3] border-t-[#3A6B80] animate-spin" />
+      </div>
+    )
+  }
+
   // Tampilkan layar login jika belum login
-  if (!authToken) {
+  if (!isAuthenticated) {
     return <LoginScreen />
   }
 
@@ -352,6 +363,20 @@ export default function App() {
             <ProfileView />
           ) : activeProductionStage === 'PROD_2' ? (
             <>
+              {activeProd2Tab === 'PPIC_SALES' && (
+                canAccess('ppic_sales:view', currentUser, isDevMode) ? (
+                  <PpicSalesReportView />
+                ) : (
+                  <ForbiddenView pageName="Laporan Penjualan (PPIC)" />
+                )
+              )}
+              {activeProd2Tab === 'PPIC_FG_STOCK' && (
+                canAccess('ppic_fg_stock:view', currentUser, isDevMode) ? (
+                  <PpicFinishedGoodsView />
+                ) : (
+                  <ForbiddenView pageName="Stok Barang Jadi (PPIC)" />
+                )
+              )}
               {(activeProd2Tab === 'INBOUND' || activeProd2Tab === 'ASSEMBLY') && (
                 canAccess('prod2_assembly:view', currentUser, isDevMode) ? (
                   <Production2View />

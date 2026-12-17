@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useProduction1Store } from '../store/production1Store'
-import { filterAndSortLots } from '../utils/dateFilter'
+import { filterAndSortLots, getTodayWibStr } from '../utils/dateFilter'
 import {
   PrinterIcon,
   ScanIcon,
@@ -21,6 +21,7 @@ import { groupStationLots, getLotSemanticBadge } from '../utils/scanMode'
 import { canOpenQr, canManualDispatch, canExportExcel } from '../utils/permissions'
 import { exportStationLotsExcel } from '../utils/excelExport'
 import ScanActionBar from './ScanActionBar'
+import StationRawMaterialList from './StationRawMaterialList'
 
 function DoughLotCard({
   lot,
@@ -361,7 +362,7 @@ export default function MeatStation() {
     exportStationLotsExcel({
       stationName: 'Divisi Daging & Mixing',
       divisionCode: 'DAGING',
-      dateStr: new Date().toISOString().slice(0, 10),
+      dateStr: getTodayWibStr(),
       lots: activeMeatTab === 'BUMBU' ? [...filteredSeasoningLots, ...rawMeatLots] : filteredDoughLots,
       operatorName: operatorName || operatorId || 'Operator Daging'
     })
@@ -466,17 +467,18 @@ export default function MeatStation() {
                         {m.lotCode}
                       </span>
                       <span className="text-[11px] text-[#6B7B8D] block">
-                        Daging Mentah · {m.weightKg || 15} kg
+                        {m.itemName || 'Daging Mentah'} · {m.quantity || m.weightKg || 15} {m.unit || 'KG'}
                       </span>
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        startScanSession('MEAT_STATION', 'SCAN_IN')
                         openCameraScanner({
                           mode: 'UNIVERSAL',
                           title: `Scan In ${m.lotCode}`
                         })
-                      }
+                      }}
                       className="h-8 px-3 rounded-xl bg-[#8F6A16] hover:bg-[#7A5912] active:bg-[#664A0E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] shrink-0"
                       title={`Scan in lot ${m.lotCode}`}
                     >
@@ -752,12 +754,13 @@ export default function MeatStation() {
 
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            startScanSession('MEAT_STATION', 'SCAN_IN')
                             openCameraScanner({
                               mode: 'UNIVERSAL',
                               title: `Scan In ${b.lotCode}`
                             })
-                          }
+                          }}
                           className="h-8 px-3 rounded-xl bg-[#8F6A16] hover:bg-[#7A5912] active:bg-[#664A0E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] shrink-0"
                           title={`Scan in karung ${b.lotCode}`}
                         >
@@ -832,74 +835,29 @@ export default function MeatStation() {
                 </div>
               </div>
 
-              {totalRawInRoom === 0 ? (
-                <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-5 text-center text-[#6B7B8D] text-xs">
-                  Belum ada bahan baku di ruangan.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {/* Karung Bumbu Sparta */}
-                  {availableBumbuSacks.map((bumbu) => {
+              <StationRawMaterialList
+                items={[
+                  ...availableBumbuSacks.map((bumbu) => {
                     const currentQ = (bumbu.unit === 'KARUNG' && Number(bumbu.quantity) === 1) ? 20 : (Number(bumbu.quantity) || 20)
-                    return (
-                      <div
-                        key={bumbu.lotCode}
-                        className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-bold text-[#2C3E50] text-xs block truncate">
-                            {bumbu.itemName || 'Bumbu Sparta'}
-                          </span>
-                          <span className="font-mono text-[11px] text-[#6B7B8D] block">
-                            {bumbu.lotCode}
-                          </span>
-                          <span className="text-[11px] text-[#6B7B8D] mt-0.5 block">
-                            Tersedia: <strong className="text-[#2C3E50] tabular-nums font-bold">{currentQ}</strong> kresek
-                          </span>
-                        </div>
-
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => handleOpenBumbuModal({ ...bumbu, quantity: currentQ, unit: 'KRESEK' })}
-                        >
-                          Gunakan
-                        </Button>
-                      </div>
-                    )
-                  })}
-
-                  {/* Bahan Mentah Daging / Tambahan (Trimming, Kulit Leher, Tapioka, Wijen) */}
-                  {availableRawMeatLots.map((item) => (
-                    <div
-                      key={item.lotCode}
-                      className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-bold text-[#2C3E50] text-xs block truncate">
-                          {item.itemName || 'Bahan Baku'}
-                        </span>
-                        <span className="font-mono text-[11px] text-[#6B7B8D] block">
-                          {item.lotCode}
-                        </span>
-                        <span className="text-[11px] text-[#6B7B8D] mt-0.5 block">
-                          Tersedia: <strong className="text-[#2C3E50] tabular-nums font-bold">{item.quantity}</strong> {item.unit || 'KG'}
-                        </span>
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => handleOpenBumbuModal(item)}
-                      >
-                        Gunakan
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
+                    return {
+                      key: bumbu.lotCode,
+                      lotCode: bumbu.lotCode,
+                      itemName: bumbu.itemName || 'Bumbu Sparta',
+                      quantity: currentQ,
+                      unit: 'kresek',
+                      onUse: () => handleOpenBumbuModal({ ...bumbu, quantity: currentQ, unit: 'KRESEK' })
+                    }
+                  }),
+                  ...availableRawMeatLots.map((item) => ({
+                    key: item.lotCode,
+                    lotCode: item.lotCode,
+                    itemName: item.itemName || 'Bahan Baku',
+                    quantity: item.quantity,
+                    unit: item.unit || 'KG',
+                    onUse: () => handleOpenBumbuModal(item)
+                  }))
+                ]}
+              />
             </CardContent>
           </Card>
         </div>

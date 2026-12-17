@@ -47,6 +47,7 @@ export default function QRCodeModal() {
   useLockBodyScroll(Boolean(activePrintModal))
   const closePrintModal = useProduction1Store((s) => s.closePrintModal)
   const setStation = useProduction1Store((s) => s.setStation)
+  const logQrReprint = useProduction1Store((s) => s.logQrReprint)
 
   const [btStatus, setBtStatus] = useState('DISCONNECTED')
   const [btDeviceName, setBtDeviceName] = useState('')
@@ -311,6 +312,7 @@ export default function QRCodeModal() {
         }
         setPrintMessage({ type: 'success', text: `Selesai dicetak: ${queue.length} wadah (${totalRows} baris label)` })
       }
+      logQrReprint?.(queue.map((q) => q?.lotCode).filter(Boolean), printLayoutMode)
     } catch (err) {
       if (err.name !== 'NotFoundError') {
         setPrintMessage({ type: 'error', text: `Gagal: ${err.message}` })
@@ -321,6 +323,8 @@ export default function QRCodeModal() {
   }
 
   const handleBrowserPrint = () => {
+    const printedCodes = lotList.map((q) => q?.lotCode).filter(Boolean)
+    logQrReprint?.(printedCodes, printLayoutMode)
     window.print()
   }
 

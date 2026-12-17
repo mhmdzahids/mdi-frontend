@@ -36,6 +36,15 @@ const CHANNEL_THEME_MAP = {
     activeButton: 'border-[#4685ac] bg-[#4685ac] text-white shadow-xs',
     badgeClass: 'border-[#4685ac]/35 bg-[#4685ac]/10 text-[#4685ac]'
   },
+  LAINNYA: {
+    id: 'LAINNYA',
+    label: 'Lainnya',
+    prefix: 'OJL-',
+    activeButton: 'border-[#3A6B80] bg-[#3A6B80] text-white shadow-xs',
+    badgeClass: 'border-[#CBDDE6] bg-[#EEF5F9] text-[#3A6B80]',
+    prefixText: 'text-[#3A6B80]',
+    ringClass: 'focus-within:border-[#3A6B80] focus-within:ring-[#3A6B80]/15'
+  },
   ALL: {
     id: 'ALL',
     label: 'Semua',

@@ -112,6 +112,26 @@ export function formatDateToIndonesian(dateInput) {
  * Dapatkan tanggal hari ini dalam format DD-MM-YYYY
  * @returns {string}
  */
+export function getTodayWibStr() {
+  const now = new Date()
+  const wibMs = now.getTime() + 7 * 3600 * 1000
+  const d = new Date(wibMs)
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+export function getYesterdayWibStr() {
+  const now = new Date()
+  const wibMs = now.getTime() + 7 * 3600 * 1000 - 86400 * 1000
+  const d = new Date(wibMs)
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
 export function getTodayIndonesian() {
   return formatDateToIndonesian(new Date())
 }
@@ -185,6 +205,36 @@ export function getLogTimestampMs(log) {
 }
 
 /**
+ * Normalisasikan nama stasiun ke kunci grup agar kecocokan serah terima antardivisi konsisten.
+ */
+export function normalizeStationGroup(stationId) {
+  const clean = String(stationId || '').trim().toUpperCase()
+  if (!clean) return ''
+  if (clean.includes('MEAT') || clean.includes('GRIND') || clean.includes('MIX')) return 'MEAT'
+  if (clean.includes('SEASON') || clean.includes('BUMBU')) return 'SEASONING'
+  if (clean.includes('WRAPPER') || clean.includes('SKIN') || clean.includes('KULIT')) return 'WRAPPER'
+  if (clean.includes('SAUCE') || clean.includes('SAOS')) return 'SAUCE'
+  if (clean.includes('ASSEMBLY') || clean.includes('CETAK')) return 'ASSEMBLY'
+  if (clean.includes('PACK') || clean.includes('FINISHING')) return 'PACKING'
+  if (clean.includes('SALES') || clean.includes('GUDANG') || clean.includes('FREEZER')) return 'SALES'
+  return clean
+}
+
+/**
+ * Ambil info status penerimaan untuk suatu lot pada tujuan pengiriman tertentu.
+ */
+export function getDeliveryInfo(deliveryMap, lotCode, targetStation) {
+  if (!deliveryMap || !lotCode) return null
+  const tgtGroup = normalizeStationGroup(targetStation)
+  if (tgtGroup) {
+    const exact = deliveryMap.get(`${lotCode}::${tgtGroup}`)
+    if (exact) return exact
+    return null
+  }
+  return deliveryMap.get(lotCode) || null
+}
+
+/**
  * Filter dan sort data riwayat transaksi / custody logs
  * @param {Array} logs
  * @param {object} options
@@ -239,6 +289,8 @@ export function filterAndSortCustodyLogs(logs, options = {}) {
   })
 
   // 1b. Filter Divisi / Stasiun
+  // Prioritaskan keterlibatan stasiun langsung (kiriman dari PPIC/divisi lain ke divisi ini atau aktivitas di divisi ini)
+  // sebelum pencocokan kode lot keluaran divisi, serta izinkan pemantauan penerimaan di divisi tujuan.
   const divisionFiltered = filtered.filter((log) => {
     if (!division || division === 'ALL') return true
     const div = String(division).toUpperCase()
@@ -246,162 +298,94 @@ export function filterAndSortCustodyLogs(logs, options = {}) {
     const tgt = String(log.targetStation || '').toUpperCase()
     const code = String(log.lotCode || log.lot_qr_code || '').toUpperCase()
     const user = String(log.userId || '').toUpperCase()
-    const notes = String(log.notes || '').toUpperCase()
+    const act = String(log.actionType || '').toUpperCase()
 
     if (div === 'WRAPPER' || div === 'KULIT') {
-      if (
-        code.startsWith('SA-') ||
-        code.startsWith('SS-') ||
-        code.startsWith('DG-') ||
-        code.startsWith('AD-') ||
-        code.startsWith('BM-') ||
-        code.startsWith('BS-') ||
-        code.startsWith('TR-') ||
-        code.startsWith('FG-')
-      ) {
-        return false
-      }
-      return (
-        code.startsWith('KL-') ||
+      const isDirect =
         st.includes('WRAPPER') ||
         st.includes('SKIN') ||
         tgt.includes('WRAPPER') ||
+        tgt.includes('SKIN') ||
         user.includes('KULIT')
-      )
+      if (isDirect) return true
+      return code.startsWith('KL-')
     }
 
     if (div === 'MEAT' || div === 'DAGING') {
-      if (
-        code.startsWith('SA-') ||
-        code.startsWith('SS-') ||
-        code.startsWith('KL-') ||
-        code.startsWith('BM-') ||
-        code.startsWith('BS-') ||
-        code.startsWith('TR-') ||
-        code.startsWith('FG-')
-      ) {
-        return false
-      }
-      return (
-        code.startsWith('DG-') ||
-        code.startsWith('AD-') ||
+      const isDirect =
         st.includes('MEAT') ||
         st.includes('MIX') ||
         st.includes('GRIND') ||
         tgt.includes('MEAT') ||
         tgt.includes('MIX') ||
+        tgt.includes('GRIND') ||
         user.includes('DAGING') ||
         user.includes('GILING')
-      )
+      if (isDirect) return true
+      return code.startsWith('DG-') || code.startsWith('AD-')
     }
 
     if (div === 'SEASONING' || div === 'BUMBU') {
-      if (
-        code.startsWith('SA-') ||
-        code.startsWith('SS-') ||
-        code.startsWith('KL-') ||
-        code.startsWith('DG-') ||
-        code.startsWith('AD-') ||
-        code.startsWith('TR-') ||
-        code.startsWith('FG-')
-      ) {
-        return false
-      }
-      return (
-        code.startsWith('BM-') ||
-        code.startsWith('BS-') ||
+      const isDirect =
         st.includes('SEASONING') ||
         st.includes('BUMBU') ||
         tgt.includes('SEASONING') ||
+        tgt.includes('BUMBU') ||
         user.includes('BUMBU')
-      )
+      if (isDirect) return true
+      return code.startsWith('BM-') || code.startsWith('BS-')
     }
 
     if (div === 'SAUCE' || div === 'SAOS') {
-      if (
-        code.startsWith('KL-') ||
-        code.startsWith('BM-') ||
-        code.startsWith('BS-') ||
-        code.startsWith('DG-') ||
-        code.startsWith('AD-') ||
-        code.startsWith('TR-') ||
-        code.startsWith('FG-')
-      ) {
-        return false
-      }
-      return (
-        code.startsWith('SS-') ||
-        code.startsWith('SA-') ||
+      const isDirect =
         st.includes('SAUCE') ||
         st.includes('SAOS') ||
         tgt.includes('SAUCE') ||
+        tgt.includes('SAOS') ||
         user.includes('SAOS')
-      )
+      if (isDirect) return true
+      return code.startsWith('SS-') || code.startsWith('SA-')
     }
 
     if (div === 'ASSEMBLY' || div === 'CETAK') {
-      // Meja Cetak memproses Adonan (AD-) & Kulit (KL-) yang masuk ke Cetak, serta Tray (TR-) hasil cetak.
-      // Tidak boleh mencakup Saos (SA-), Bumbu (BM-), atau Daging (DG-).
-      if (
-        code.startsWith('SA-') ||
-        code.startsWith('SS-') ||
-        code.startsWith('BM-') ||
-        code.startsWith('BS-') ||
-        code.startsWith('DG-')
-      ) {
+      if (act === 'QR_PRINTED' && !code.startsWith('TR-')) {
         return false
       }
-      // Meja Cetak tidak mencetak QR bahan baku (itu dicetak di hulu oleh PPIC/Giling/Kulit)
-      if (log.actionType === 'QR_PRINTED' && !code.startsWith('TR-')) {
-        return false
-      }
-      return (
+      const isDirect =
         st.includes('ASSEMBLY') ||
         st.includes('CETAK') ||
         tgt.includes('ASSEMBLY') ||
         tgt.includes('CETAK') ||
-        code.startsWith('TR-') ||
-        user.includes('CETAK') ||
-        ((code.startsWith('AD-') || code.startsWith('KL-')) &&
-          (log.actionType === 'SCAN_IN' ||
-            log.actionType === 'CONSUMED' ||
-            tgt.includes('ASSEMBLY') ||
-            tgt.includes('CETAK')))
-      )
+        user.includes('CETAK')
+      if (isDirect) return true
+      return code.startsWith('TR-')
     }
 
     if (div === 'PACKING' || div === 'FREEZER') {
-      if (
-        code.startsWith('DG-') ||
-        code.startsWith('BM-') ||
-        code.startsWith('BS-') ||
-        code.startsWith('AD-')
-      ) {
-        return false
-      }
-      return (
+      const isDirect =
         st.includes('PACKING') ||
         st.includes('FINISHING') ||
         st.includes('FREEZER') ||
         tgt.includes('PACKING') ||
         tgt.includes('FINISHING') ||
-        code.startsWith('FG-') ||
-        code.startsWith('TR-') ||
-        code.startsWith('SA-') ||
-        code.startsWith('SS-') ||
+        tgt.includes('FREEZER') ||
         user.includes('PACKING')
-      )
+      if (isDirect) return true
+      return code.startsWith('FG-')
     }
 
     if (div === 'SALES' || div === 'GUDANG') {
-      return (
+      const isDirect =
         st.includes('SALES') ||
         st.includes('GUDANG') ||
+        st.includes('FREEZER') ||
         tgt.includes('SALES') ||
+        tgt.includes('GUDANG') ||
+        tgt.includes('FREEZER') ||
         user.includes('GUDANG') ||
-        user.includes('SALES') ||
-        code.startsWith('FG-')
-      )
+        user.includes('SALES')
+      if (isDirect) return true
+      return code.startsWith('FG-')
     }
 
     return true
@@ -415,12 +399,13 @@ export function filterAndSortCustodyLogs(logs, options = {}) {
     if (actionFilter === 'WAITING_RECEIVE') {
       if (act !== 'SCAN_OUT') return false
       if (!deliveryMap) return true
-      const info = deliveryMap.get(log.lotCode)
+      const info = getDeliveryInfo(deliveryMap, log.lotCode || log.lot_qr_code, log.targetStation)
       return !info?.isReceived
     }
     if (actionFilter === 'CONSUMED') {
       return (
         act === 'CONSUMED' ||
+        act === 'MATERIAL_CONSUMED' ||
         act === 'MATERIAL_USED' ||
         act === 'BUMBU_PORTION_CONSUMED' ||
         Boolean(log.notes && (
@@ -448,6 +433,9 @@ export function filterAndSortCustodyLogs(logs, options = {}) {
         act === 'BUMBU_PORTION_CONSUMED' ||
         act === 'WRAPPER_PREPARED'
       )
+    }
+    if (actionFilter === 'ANOMALY') {
+      return act === 'SCAN_REJECTED' || act === 'QR_REPRINTED' || act === 'LOT_VOIDED'
     }
     return true
   })
@@ -514,6 +502,19 @@ export function filterAndSortLots(lots, scope = 'TODAY', userRole = 'OPERATOR') 
     }
 
     const code = String(lot.lotCode || lot.lot_qr_code || '')
+    const stUpper = String(lot.status || lot.current_status || '').toUpperCase()
+
+    // Carryover: pertahankan bahan baku / barang transit aktif dari hari sebelumnya agar tetap bisa diterima atau dipakai
+    const isCarryoverActive =
+      stUpper.startsWith('IN_TRANSIT_') ||
+      ((Boolean(lot.isRawMaterial) || code.startsWith('OUT-')) &&
+        !['CONSUMED', 'VOID', 'CANCELLED', 'CLOSED', 'SOLD'].includes(stUpper) &&
+        Number(lot.quantity ?? 1) > 0)
+
+    if (isCarryoverActive) {
+      return true
+    }
+
     // Fast path: Jika kode lot mengandung tanggal hari ini (-YYYYMMDD-), selalu lolos scope TODAY
     if (code.includes(`-${todayCodeStr}-`)) {
       return true

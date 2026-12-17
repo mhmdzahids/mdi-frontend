@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useProduction1Store } from '../store/production1Store'
-import { filterAndSortLots, groupLotsByDay } from '../utils/dateFilter'
+import { useProduction1Store, getFgProductMeta } from '../store/production1Store'
+import { filterAndSortLots, groupLotsByDay, getTodayWibStr } from '../utils/dateFilter'
 import { PrinterIcon, ScanInIcon } from './Icons'
 import ScanFeedbackBanner from './ScanFeedbackBanner'
 import BatchPrintSelectionBar from './BatchPrintSelectionBar'
@@ -105,6 +105,7 @@ function FgLotCard({
   isEligible = true,
   onToggle,
   onStartSelecting,
+  canOpenQr: hasQrPerm = false,
   onReprint,
   actionButton,
   badgeContent
@@ -159,15 +160,17 @@ function FgLotCard({
         className="flex items-center gap-1.5"
         onClick={(e) => isSelecting && e.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={onReprint}
-          className="w-9 h-9 rounded-xl border border-[#EDE8DF] bg-white hover:bg-[#EDE8DF] flex items-center justify-center text-[#2C3E50] hover:text-[#2C3E50] cursor-pointer transition-all active:scale-95 shadow-2xs"
-          title="Cetak ulang stiker"
-          aria-label="Cetak ulang stiker"
-        >
-          <PrinterIcon className="w-4 h-4" />
-        </button>
+        {hasQrPerm && (
+          <button
+            type="button"
+            onClick={onReprint}
+            className="w-9 h-9 rounded-xl border border-[#EDE8DF] bg-white hover:bg-[#EDE8DF] flex items-center justify-center text-[#2C3E50] hover:text-[#2C3E50] cursor-pointer transition-all active:scale-95 shadow-2xs"
+            title="Cetak ulang stiker"
+            aria-label="Cetak ulang stiker"
+          >
+            <PrinterIcon className="w-4 h-4" />
+          </button>
+        )}
 
         {actionButton}
         {badgeContent}
@@ -181,6 +184,7 @@ export default function Production2View() {
   const [packMika, setPackMika] = useState(0)
   const [packVakum, setPackVakum] = useState(0)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isLoadingAction, setIsLoadingAction] = useState(false)
   const [expandedTransitGroups, setExpandedTransitGroups] = useState({})
   const [expandedReceivedGroups, setExpandedReceivedGroups] = useState({})
 
@@ -262,6 +266,10 @@ export default function Production2View() {
     (dailyPlan?.targetVakum || 0) ||
     (dailyPlan?.targetVakumPax || 0) ||
     (dailyPlan?.totalVakum || 0)
+  const targetVakum150Packs =
+    (dailyPlan?.orderVakum150 || 0) + (dailyPlan?.bumperVakum150 || 0) ||
+    (dailyPlan?.targetVakum150Pax || 0) ||
+    (dailyPlan?.totalVakum150 || 0)
 
   const verifiedMikaLots = totalReportedLots.filter(
     (f) =>
@@ -270,17 +278,33 @@ export default function Production2View() {
       f.lot_type === 'FG_MIKA' ||
       String(f.lotCode || f.lot_qr_code || '').includes('MIKA')
   )
+  const verifiedVakum150Lots = totalReportedLots.filter(
+    (f) =>
+      f.productType === 'FG_VAKUM_150' ||
+      f.type === 'FG_VAKUM_150' ||
+      f.lot_type === 'FG_VAKUM_150' ||
+      String(f.lotCode || f.lot_qr_code || '').includes('VAKUM150') ||
+      String(f.lotCode || f.lot_qr_code || '').includes('VAKUM_150')
+  )
   const verifiedVakumLots = totalReportedLots.filter(
     (f) =>
-      f.productType === 'FG_VAKUM' ||
-      f.type === 'FG_VAKUM' ||
-      f.lot_type === 'FG_VAKUM' ||
-      String(f.lotCode || f.lot_qr_code || '').includes('VAKUM')
+      !(
+        f.productType === 'FG_VAKUM_150' ||
+        f.type === 'FG_VAKUM_150' ||
+        f.lot_type === 'FG_VAKUM_150' ||
+        String(f.lotCode || f.lot_qr_code || '').includes('VAKUM150') ||
+        String(f.lotCode || f.lot_qr_code || '').includes('VAKUM_150')
+      ) &&
+      (f.productType === 'FG_VAKUM' ||
+        f.type === 'FG_VAKUM' ||
+        f.lot_type === 'FG_VAKUM' ||
+        String(f.lotCode || f.lot_qr_code || '').includes('VAKUM'))
   )
 
   const fgSelect = useLotMultiSelect(pendingPackingLots)
   const isPIC = canManualDispatch(userRole, currentUser)
   const canExport = canExportExcel(userRole, currentUser)
+  const canPrintQr = canOpenQr(userRole, currentUser)
 
   // 1. Bahan Transit Masuk (dari Produksi 1 & Logistik PPIC)
   const transitDough = doughLots.filter((d) => d.status === 'IN_TRANSIT_TO_ASSEMBLY')
@@ -336,7 +360,7 @@ export default function Production2View() {
     exportStationLotsExcel({
       stationName: 'Produksi 2: Meja Packing & Produk Jadi',
       divisionCode: 'PACKING',
-      dateStr: new Date().toISOString().slice(0, 10),
+      dateStr: getTodayWibStr(),
       lots: finishedGoodsLots,
       operatorName: operatorName || operatorId || 'Operator Packing'
     })
@@ -444,9 +468,13 @@ export default function Production2View() {
   }
 
   const handleSubmitAdjust = async () => {
-    if (!adjustModalLot) return
-    if (adjustActionType === 'CONSUME_PARTIAL' && (!adjustQtyUsed || Number(adjustQtyUsed) <= 0)) {
-      return
+    if (!adjustModalLot || isAdjusting) return
+    const avail = Number(adjustModalLot.currentQty) || 0
+    if (adjustActionType === 'CONSUME_PARTIAL') {
+      const usedNum = Number(adjustQtyUsed) || 0
+      if (usedNum <= 0 || usedNum > avail) {
+        return
+      }
     }
     setIsAdjusting(true)
     try {
@@ -521,19 +549,19 @@ export default function Production2View() {
 
 
   const handleReprintLot = (lot) => {
-    const isMika = lot.type === 'FG_MIKA'
+    const meta = getFgProductMeta(lot.type || lot.lotCode)
     setPrintModal({
       lotCode: lot.lotCode,
-      title: isMika ? 'DIMSUM MIKA (50 PCS)' : 'DIMSUM VAKUM (25 PCS)',
-      detail: isMika ? 'Isi 50 Buah · Kulit 9 cm' : 'Isi 25 Buah · Frozen Seal',
-      weight: isMika ? '50 pcs' : '25 pcs',
+      title: meta.title,
+      detail: meta.detail,
+      weight: meta.weight,
       createdAt: lot.createdAt,
       lotList: [
         {
           lotCode: lot.lotCode,
-          title: isMika ? 'DIMSUM MIKA (50 PCS)' : 'DIMSUM VAKUM (25 PCS)',
-          detail: isMika ? 'Isi 50 Buah · Kulit 9 cm' : 'Isi 25 Buah · Frozen Seal',
-          weight: isMika ? '50 pcs' : '25 pcs',
+          title: meta.title,
+          detail: meta.detail,
+          weight: meta.weight,
           createdAt: lot.createdAt
         }
       ]
@@ -544,12 +572,12 @@ export default function Production2View() {
     if (fgSelect.selectedLots.length === 0) return
     openBatchPrintModal(
       fgSelect.selectedLots.map((item) => {
-        const isMika = item.type === 'FG_MIKA'
+        const meta = getFgProductMeta(item.type || item.lotCode)
         return {
           lotCode: item.lotCode,
-          title: isMika ? 'DIMSUM MIKA (50 PCS)' : 'DIMSUM VAKUM (25 PCS)',
-          detail: isMika ? 'Isi 50 Buah · Kulit 9 cm' : 'Isi 25 Buah · Frozen Seal',
-          weight: isMika ? '50 pcs' : '25 pcs',
+          title: meta.title,
+          detail: meta.detail,
+          weight: meta.weight,
           createdAt: item.createdAt
         }
       }),
@@ -617,7 +645,7 @@ export default function Production2View() {
       {/* ===================================================================== */}
       {/* SUBVIEW 1: TERIMA BAHAN (INBOUND) */}
       {/* ===================================================================== */}
-      {activeProd2Tab === 'INBOUND' && (
+      {(activeProd2Tab === 'INBOUND' || activeProd2Tab === 'ASSEMBLY') && (
         <div className="space-y-4">
           {/* Header Workspace Produksi 2: Ringkasan + Filter + Tombol Scan Kompak */}
           <div className="bg-white border border-[#EDE8DF] rounded-2xl p-4 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -641,7 +669,8 @@ export default function Production2View() {
                 {[
                   { id: 'ALL', label: 'Semua' },
                   { id: 'DOUGH', label: 'Adonan' },
-                  { id: 'WRAPPER', label: 'Kulit' }
+                  { id: 'WRAPPER', label: 'Kulit' },
+                  { id: 'RAW', label: 'Bahan' }
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -1114,11 +1143,43 @@ export default function Production2View() {
                     </div>
                   )}
 
-                  {readyFinishingRaw.length > 0 && (
+                  {(readyFinishingRaw.length > 0 || readySauce.length > 0) && (
                     <div className="pt-2 border-t border-[#EDE8DF] space-y-2">
                       <span className="text-[11px] font-bold text-[#6B7B8D] block">
-                        Bahan Kemasan di Meja Packing ({readyFinishingRaw.length})
+                        Saos &amp; Bahan Kemasan di Meja Packing ({readySauce.length + readyFinishingRaw.length})
                       </span>
+                      {readySauce.map((s) => (
+                        <div
+                          key={s.lotCode}
+                          className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-[#2C3E50] block text-xs truncate">
+                              {s.typeName || (s.type === 'MINI' ? 'Saos mini' : 'Saos reguler')}
+                            </span>
+                            <span className="font-mono text-[11px] text-[#6B7B8D] block">
+                              {s.lotCode} · Tersedia: <strong className="text-[#2C3E50]">{s.quantity || s.balQty || 1}</strong> {s.unit || 'BAL'}
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() =>
+                              handleOpenAdjustModal({
+                                lotCode: s.lotCode,
+                                category: 'SAUCE',
+                                isRawMaterial: false,
+                                label: s.typeName || 'Saos Dimsum',
+                                currentQty: s.quantity || s.balQty || 1,
+                                unit: s.unit || 'BAL'
+                              })
+                            }
+                          >
+                            Gunakan
+                          </Button>
+                        </div>
+                      ))}
                       {readyFinishingRaw.map((p) => (
                         <div
                           key={p.lotCode}
@@ -1273,11 +1334,21 @@ export default function Production2View() {
                                 onToggle={() => fgSelect.toggleSelect(item.lotCode)}
                                 onStartSelecting={() => fgSelect.startSelecting()}
                                 onReprint={() => handleReprintLot(item)}
+                                canOpenQr={canPrintQr}
                                 actionButton={
                                   <button
                                     type="button"
-                                    onClick={() => verifyPackingFg([item.lotCode])}
-                                    className="h-9 px-3 text-xs font-bold bg-[#4685ac] text-white rounded-xl hover:bg-[#3A6B80] active:scale-95 cursor-pointer transition-all shadow-xs"
+                                    disabled={isLoadingAction}
+                                    onClick={async () => {
+                                      if (isLoadingAction) return
+                                      setIsLoadingAction(true)
+                                      try {
+                                        await verifyPackingFg([item.lotCode])
+                                      } finally {
+                                        setIsLoadingAction(false)
+                                      }
+                                    }}
+                                    className="h-9 px-3 text-xs font-bold bg-[#4685ac] text-white rounded-xl hover:bg-[#3A6B80] disabled:opacity-50 active:scale-95 cursor-pointer transition-all shadow-xs"
                                     title="Tandai selesai packing"
                                   >
                                     Selesai
@@ -1324,6 +1395,7 @@ export default function Production2View() {
                                   isEligible={false}
                                   onToggle={() => {}}
                                   onStartSelecting={() => {}}
+                                  canOpenQr={canPrintQr}
                                   onReprint={() => handleReprintLot(item)}
                                   badgeContent={
                                     <Badge
@@ -1349,26 +1421,38 @@ export default function Production2View() {
             /* TAMPILAN KHUSUS KARYAWAN PACKING */
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <div className="lg:col-span-5 lg:sticky lg:top-20 space-y-3.5">
-                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="grid grid-cols-3 gap-2.5 text-xs">
                   <Card className="border-[#EDE8DF] bg-white shadow-2xs">
-                    <CardContent className="p-3.5 space-y-1">
-                      <span className="text-xs font-medium text-[#556575] block">Dimsum Mika</span>
+                    <CardContent className="p-3 space-y-1">
+                      <span className="text-xs font-medium text-[#556575] block truncate">Mika (50)</span>
                       <div className="mt-0.5">
-                        <span className="text-lg font-semibold tabular-nums text-[#2C3E50]">
+                        <span className="text-base sm:text-lg font-semibold tabular-nums text-[#2C3E50]">
                           {verifiedMikaLots.length}
-                          <span className="text-xs font-normal text-[#556575]"> / {targetMikaPacks} pack</span>
+                          <span className="text-[11px] font-normal text-[#556575]"> / {targetMikaPacks}</span>
                         </span>
                       </div>
                     </CardContent>
                   </Card>
 
                   <Card className="border-[#EDE8DF] bg-white shadow-2xs">
-                    <CardContent className="p-3.5 space-y-1">
-                      <span className="text-xs font-medium text-[#556575] block">Dimsum Vakum</span>
+                    <CardContent className="p-3 space-y-1">
+                      <span className="text-xs font-medium text-[#556575] block truncate">Vakum (25)</span>
                       <div className="mt-0.5">
-                        <span className="text-lg font-semibold tabular-nums text-[#2C3E50]">
+                        <span className="text-base sm:text-lg font-semibold tabular-nums text-[#2C3E50]">
                           {verifiedVakumLots.length}
-                          <span className="text-xs font-normal text-[#556575]"> / {targetVakumPacks} pack</span>
+                          <span className="text-[11px] font-normal text-[#556575]"> / {targetVakumPacks}</span>
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <Card className="border-[#EDE8DF] bg-white shadow-2xs">
+                    <CardContent className="p-3 space-y-1">
+                      <span className="text-xs font-medium text-[#556575] block truncate">Vakum (150)</span>
+                      <div className="mt-0.5">
+                        <span className="text-base sm:text-lg font-semibold tabular-nums text-[#2C3E50]">
+                          {verifiedVakum150Lots.length}
+                          <span className="text-[11px] font-normal text-[#556575]"> / {targetVakum150Packs}</span>
                         </span>
                       </div>
                     </CardContent>
@@ -1401,7 +1485,7 @@ export default function Production2View() {
               <div className="lg:col-span-7 space-y-3.5 min-w-0">
 
               {/* Penerimaan Saos & Bahan Kemasan Masuk (Wajib Scan In Kamera - Tanpa Tombol Terima Manual) */}
-              {(transitSauce.length > 0 || transitFinishingRaw.length > 0 || readyFinishingRaw.length > 0) && (
+              {(transitSauce.length > 0 || transitFinishingRaw.length > 0 || readyFinishingRaw.length > 0 || readySauce.length > 0) && (
                 <Card className="border-[#EDE8DF] bg-white shadow-2xs">
                   <CardContent className="p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-[#EDE8DF] pb-2">
@@ -1471,11 +1555,43 @@ export default function Production2View() {
                       </div>
                     )}
 
-                    {readyFinishingRaw.length > 0 && (
+                    {(readyFinishingRaw.length > 0 || readySauce.length > 0) && (
                       <div className="pt-2 border-t border-[#EDE8DF] space-y-2">
                         <span className="text-[11px] font-bold text-[#6B7B8D] block">
-                          Bahan Kemasan di Meja Packing ({readyFinishingRaw.length})
+                          Saos &amp; Bahan Kemasan di Meja Packing ({readySauce.length + readyFinishingRaw.length})
                         </span>
+                        {readySauce.map((s) => (
+                          <div
+                            key={s.lotCode}
+                            className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#2C3E50] block text-xs truncate">
+                                {s.typeName || (s.type === 'MINI' ? 'Saos mini' : 'Saos reguler')}
+                              </span>
+                              <span className="font-mono text-[11px] text-[#6B7B8D] block">
+                                {s.lotCode} · Tersedia: <strong className="text-[#2C3E50]">{s.quantity || s.balQty || 1}</strong> {s.unit || 'BAL'}
+                              </span>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                handleOpenAdjustModal({
+                                  lotCode: s.lotCode,
+                                  category: 'SAUCE',
+                                  isRawMaterial: false,
+                                  label: s.typeName || 'Saos Dimsum',
+                                  currentQty: s.quantity || s.balQty || 1,
+                                  unit: s.unit || 'BAL'
+                                })
+                              }
+                            >
+                              Gunakan
+                            </Button>
+                          </div>
+                        ))}
                         {readyFinishingRaw.map((p) => (
                           <div
                             key={p.lotCode}
@@ -1598,7 +1714,7 @@ export default function Production2View() {
       {activeProd2Tab === 'PRODUCTS' && <ProductsView />}
 
       {/* Floating Action Bar untuk Bahan Sudah Diterima Terpilih */}
-      {activeProd2Tab === 'INBOUND' && (
+      {(activeProd2Tab === 'INBOUND' || activeProd2Tab === 'ASSEMBLY') && (
         <BatchPrintSelectionBar
           selectedCount={receivedSelect.selectedLots.length}
           actionLabel="Tandai habis terpakai"

@@ -342,13 +342,14 @@ export default function POSView() {
     ? storeCatalog.filter((p) => Boolean(p.is_active ?? p.isDisplayActive))
     : [
         { id: 'FG_MIKA', name: 'Dimsum Mika', price: 45000, spec: '50 Pcs / Mika' },
-        { id: 'FG_VAKUM', name: 'Dimsum Vakum', price: 50000, spec: '25 Pcs / Pack' }
+        { id: 'FG_VAKUM', name: 'Dimsum Vakum', price: 50000, spec: '25 Pcs / Pack' },
+        { id: 'FG_VAKUM_150', name: 'Dimsum Vakum 150', price: 120000, spec: '150 Pcs / Pack' }
       ]
 
   const productSpecById = (storeCatalog && storeCatalog.length > 0 ? storeCatalog : products).reduce((acc, p) => {
     if (p.id && p.spec) acc[p.id] = p.spec
     return acc
-  }, { FG_MIKA: '50 Pcs / Mika', FG_VAKUM: '25 Pcs / Pack' })
+  }, { FG_MIKA: '50 Pcs / Mika', FG_VAKUM: '25 Pcs / Pack', FG_VAKUM_150: '150 Pcs / Pack' })
 
   // Perhitungan Kasir
   const totalAmount = cartItems.reduce((acc, it) => acc + ((it.price || 0) * (it.qty || 1)), 0)

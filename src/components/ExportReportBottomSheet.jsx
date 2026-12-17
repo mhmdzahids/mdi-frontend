@@ -417,9 +417,6 @@ export default function ExportReportBottomSheet({
                   <h2 className="text-sm sm:text-base font-bold text-[#1E293B] tracking-tight">
                     Ekspor Laporan Excel
                   </h2>
-                  <span className="text-[11px] text-[#6B7B8D] block">
-                    Format resmi PPIC (Rincian & Ringkasan)
-                  </span>
                 </div>
               </div>
 
@@ -444,10 +441,10 @@ export default function ExportReportBottomSheet({
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { id: 'INBOUND', label: 'Barang Masuk', icon: ArrowDownLeft, desc: 'Penerimaan supplier' },
-                  { id: 'OUTBOUND', label: 'Barang Keluar', icon: ArrowUpRight, desc: 'Distribusi stasiun' },
-                  { id: 'INVENTORY', label: 'Inventory (Stok)', icon: Package, desc: 'Sisa & rekonsiliasi' },
-                  { id: 'ALL', label: 'Semua Mutasi', icon: Layers, desc: 'Masuk + Keluar' }
+                  { id: 'INBOUND', label: 'Barang Masuk', icon: ArrowDownLeft },
+                  { id: 'OUTBOUND', label: 'Barang Keluar', icon: ArrowUpRight },
+                  { id: 'INVENTORY', label: 'Inventory (Stok)', icon: Package },
+                  { id: 'ALL', label: 'Semua Mutasi', icon: Layers }
                 ].map((item) => {
                   const Icon = item.icon
                   const isActive = reportType === item.id
@@ -463,38 +460,34 @@ export default function ExportReportBottomSheet({
                           setPeriodPreset('today')
                         }
                       }}
-                      className={`p-2.5 rounded-2xl border text-left cursor-pointer transition-all active:scale-95 flex items-start gap-2 ${
+                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all active:scale-95 flex items-center gap-2 ${
                         isActive
-                          ? 'border-[#3A6B80] bg-[#EEF5F9] text-[#1E293B] shadow-xs ring-1 ring-[#3A6B80]/30'
+                          ? 'border-[#3A6B80] bg-[#EEF5F9] text-[#1E293B] shadow-2xs ring-1 ring-[#3A6B80]/30'
                           : 'border-[#EDE8DF] bg-white text-[#6B7B8D] hover:bg-[#FAF7F2] hover:text-[#1E293B]'
                       }`}
                     >
-                      <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${isActive ? 'text-[#3A6B80]' : 'text-[#8C9BA8]'}`} />
-                      <div className="min-w-0">
-                        <span className={`block font-bold text-xs ${isActive ? 'text-[#3A6B80]' : 'text-[#1E293B]'}`}>
-                          {item.label}
-                        </span>
-                        <span className="text-[10px] text-[#8C9BA8] block truncate">{item.desc}</span>
-                      </div>
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#3A6B80]' : 'text-[#8C9BA8]'}`} />
+                      <span className={`font-bold text-xs truncate ${isActive ? 'text-[#3A6B80]' : 'text-[#1E293B]'}`}>
+                        {item.label}
+                      </span>
                     </button>
                   )
                 })}
               </div>
             </div>
 
-            {/* SEKSI 2: Periode Transaksi (Chips Presets) */}
+            {/* SEKSI 2: Periode Transaksi (2x2 Grid Ringkas) */}
             <div className="space-y-1.5">
               <label className="text-[11px] font-bold text-[#6B7B8D] uppercase tracking-wider block">
                 2. Periode Laporan
               </label>
 
               {reportType === 'INVENTORY' ? (
-                // Preset Khusus Inventory
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { id: 'now', label: 'Stok Sekarang (Live)' },
-                    { id: 'single', label: 'Snapshot Per Tanggal' },
-                    { id: 'range', label: 'Rekap Periode Mutasi' }
+                    { id: 'now', label: 'Saat ini' },
+                    { id: 'single', label: 'Per tanggal' },
+                    { id: 'range', label: 'Rentang' }
                   ].map((chip) => {
                     const isActive = periodPreset === chip.id
                     return (
@@ -502,7 +495,7 @@ export default function ExportReportBottomSheet({
                         key={chip.id}
                         type="button"
                         onClick={() => setPeriodPreset(chip.id)}
-                        className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition active:scale-95 ${
+                        className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition active:scale-95 ${
                           isActive
                             ? 'bg-[#3A6B80] text-white border-[#3A6B80] shadow-xs'
                             : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#FAF7F2] hover:text-[#1E293B]'
@@ -514,16 +507,12 @@ export default function ExportReportBottomSheet({
                   })}
                 </div>
               ) : (
-                // Preset Transaksi Barang Masuk / Keluar / Mutasi
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="grid grid-cols-2 gap-1.5">
                   {[
-                    { id: 'today', label: 'Hari Ini' },
+                    { id: 'today', label: 'Hari ini' },
                     { id: 'yesterday', label: 'Kemarin' },
-                    { id: 'last7', label: '7 Hari' },
-                    { id: 'thisMonth', label: 'Bulan Ini' },
-                    { id: 'lastMonth', label: 'Bulan Lalu' },
-                    { id: 'single', label: 'Pilih Tanggal' },
-                    { id: 'range', label: 'Rentang Tanggal' }
+                    { id: 'single', label: 'Pilih tanggal' },
+                    { id: 'range', label: 'Rentang tanggal' }
                   ].map((chip) => {
                     const isActive = periodPreset === chip.id
                     return (
@@ -607,7 +596,7 @@ export default function ExportReportBottomSheet({
               >
                 <div className="flex items-center gap-2">
                   <Filter className="w-3.5 h-3.5 text-[#3A6B80]" />
-                  <span>Filter Tambahan (Kategori & Supplier)</span>
+                  <span>Filter Tambahan</span>
                   {(categoryFilter !== 'ALL' || supplierFilter) && (
                     <span className="w-2 h-2 rounded-full bg-[#3A6B80]" />
                   )}
@@ -616,20 +605,20 @@ export default function ExportReportBottomSheet({
               </button>
 
               {isFilterExpanded && (
-                <div className="p-3.5 bg-white space-y-3 border-t border-[#EDE8DF]">
+                <div className="p-3 bg-white space-y-3 border-t border-[#EDE8DF]">
                   {/* Pilihan Kategori */}
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-bold text-[#6B7B8D] block">Kategori Barang:</span>
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7B8D] block">Kategori</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                       {INBOUND_CATEGORIES.map((cat) => (
                         <button
                           key={cat.id}
                           type="button"
                           onClick={() => setCategoryFilter(cat.id)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition truncate ${
                             categoryFilter === cat.id
                               ? 'bg-[#3A6B80] text-white border-[#3A6B80]'
-                              : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#FAF7F2]'
+                              : 'bg-[#FAF8F4] text-[#2C3E50] border-transparent hover:border-[#EDE8DF] hover:bg-[#F5F1EB]'
                           }`}
                         >
                           {cat.label}
@@ -639,14 +628,14 @@ export default function ExportReportBottomSheet({
                   </div>
 
                   {/* Input Filter Supplier */}
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-bold text-[#6B7B8D] block">Nama Supplier (Opsional):</span>
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7B8D] block">Supplier</span>
                     <input
                       type="text"
                       value={supplierFilter}
                       onChange={(e) => setSupplierFilter(e.target.value)}
-                      placeholder="Ketik nama supplier..."
-                      className="w-full px-3 py-1.5 rounded-xl border border-[#EDE8DF] text-xs text-[#1E293B] bg-white focus:outline-none focus:ring-2 focus:ring-[#3A6B80]"
+                      placeholder="Cari nama supplier..."
+                      className="w-full px-3 py-2 rounded-xl border border-[#EDE8DF] text-xs text-[#1E293B] bg-white focus:outline-none focus:ring-2 focus:ring-[#3A6B80]"
                     />
                   </div>
                 </div>
@@ -681,13 +670,6 @@ export default function ExportReportBottomSheet({
                   )}
                 </div>
               </div>
-
-              {!isLoadingPreview && totalRecordCount === 0 && (
-                <p className="text-[11px] text-amber-700 font-medium pt-1 flex items-center gap-1">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Tidak ada data transaksi pada periode &amp; filter ini.</span>
-                </p>
-              )}
             </div>
 
             {/* Pesan Error Jika Ada */}

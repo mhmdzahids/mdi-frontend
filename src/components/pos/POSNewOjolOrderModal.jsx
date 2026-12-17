@@ -1,7 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { X, Plus, Minus, ShoppingBag, Bike, AlertCircle, Loader2 } from 'lucide-react'
-import { OJOL_PLATFORMS } from './channelThemes'
+import { OJOL_PLATFORMS, getChannelTheme } from './channelThemes'
+import { CustomSelect } from '../ui/CustomSelect'
+import { useLockBodyScroll } from '../../utils/useLockBodyScroll'
+
+const PLATFORM_OPTIONS = [
+  ...OJOL_PLATFORMS.map((p) => ({ value: p.id, label: p.label })),
+  { value: 'LAINNYA', label: 'Lainnya' }
+]
 
 function formatRupiah(val) {
   return new Intl.NumberFormat('id-ID', {
@@ -11,7 +18,7 @@ function formatRupiah(val) {
   }).format(val || 0)
 }
 
-const PREFIX_STRIP_REGEX = /^(SPF|GRB|GF)-?/i
+const PREFIX_STRIP_REGEX = /^(SPF|GRB|GF|OJL)-?/i
 
 export default function POSNewOjolOrderModal({
   isOpen,
@@ -27,6 +34,8 @@ export default function POSNewOjolOrderModal({
   const [formError, setFormError] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const orderInputRef = useRef(null)
+
+  useLockBodyScroll(isOpen)
 
   useEffect(() => {
     if (!isOpen) return
@@ -53,7 +62,8 @@ export default function POSNewOjolOrderModal({
 
   if (!isOpen) return null
 
-  const selectedChannel = OJOL_PLATFORMS.find((c) => c.id === channel) || OJOL_PLATFORMS[0]
+  const selectedChannel =
+    OJOL_PLATFORMS.find((c) => c.id === channel) || getChannelTheme(channel) || OJOL_PLATFORMS[0]
 
   const handleQtyChange = (productId, delta, maxStock) => {
     setFormError(null)
@@ -118,13 +128,14 @@ export default function POSNewOjolOrderModal({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 select-none">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 overscroll-contain select-none">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={() => !isSubmitting && onClose?.()}
+          onTouchMove={(e) => e.preventDefault()}
           className="fixed inset-0 bg-black/55 backdrop-blur-xs"
         />
 
@@ -152,9 +163,6 @@ export default function POSNewOjolOrderModal({
                 >
                   Pesanan Ojol
                 </h2>
-                <p className="text-xs text-[#6B7B8D]">
-                  Catat order aplikasi untuk antrean scan.
-                </p>
               </div>
             </div>
 
@@ -163,9 +171,9 @@ export default function POSNewOjolOrderModal({
               disabled={isSubmitting}
               onClick={onClose}
               aria-label="Tutup dialog pesanan ojol"
-              className="w-11 h-11 -mr-2 rounded-xl text-[#6B7B8D] hover:text-[#2C3E50] hover:bg-[#F5F1EB] flex items-center justify-center cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80] disabled:opacity-50"
+              className="w-9 h-9 rounded-xl bg-[#F5F1EB] hover:bg-[#EDE8DF] border border-[#EDE8DF] text-[#2C3E50] flex items-center justify-center cursor-pointer shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3A6B80] disabled:opacity-50"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
+              <X className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
             </button>
           </div>
 
@@ -197,36 +205,25 @@ export default function POSNewOjolOrderModal({
                 )}
               </AnimatePresence>
 
-              {/* Platform Selector */}
+              {/* Platform Selector (Dropdown) */}
               <div className="space-y-1.5">
-                <span className="text-xs font-bold text-[#2C3E50] block">
+                <label
+                  htmlFor="ojol-platform-select"
+                  className="text-xs font-bold text-[#2C3E50] block"
+                >
                   Platform
-                </span>
-                <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Pilih platform ojol">
-                  {OJOL_PLATFORMS.map((c) => {
-                    const active = channel === c.id
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => {
-                          setChannel(c.id)
-                          setFormError(null)
-                          orderInputRef.current?.focus()
-                        }}
-                        className={`min-h-[44px] px-2 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer flex items-center justify-center ${
-                          active
-                            ? c.activeButton
-                            : 'border-[#EDE8DF] bg-[#F5F1EB] text-[#556575] hover:bg-[#EDE8DF]'
-                        }`}
-                      >
-                        {c.label}
-                      </button>
-                    )
-                  })}
-                </div>
+                </label>
+                <CustomSelect
+                  id="ojol-platform-select"
+                  ariaLabel="Pilih platform ojol"
+                  value={channel}
+                  onChange={(val) => {
+                    setChannel(val)
+                    setFormError(null)
+                    orderInputRef.current?.focus()
+                  }}
+                  options={PLATFORM_OPTIONS}
+                />
               </div>
 
               {/* Nomor Order dengan Prefiks Platform */}

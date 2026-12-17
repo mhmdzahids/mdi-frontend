@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useProduction1Store } from '../store/production1Store'
-import { filterAndSortLots, groupLotsByDay } from '../utils/dateFilter'
+import { filterAndSortLots, groupLotsByDay, getTodayWibStr } from '../utils/dateFilter'
 import { PrinterIcon, ScanIcon, MinusIcon, PlusIcon } from './Icons'
 import BatchPrintSelectionBar from './BatchPrintSelectionBar'
 import { useLotMultiSelect } from '../hooks/useLotMultiSelect'
@@ -13,6 +13,7 @@ import { groupStationLots, getLotSemanticBadge } from '../utils/scanMode'
 import { canOpenQr, canManualDispatch, canExportExcel } from '../utils/permissions'
 import { exportStationLotsExcel } from '../utils/excelExport'
 import ScanActionBar from './ScanActionBar'
+import StationRawMaterialList from './StationRawMaterialList'
 
 function SauceLotCard({
   lot,
@@ -183,7 +184,7 @@ export default function SauceStation() {
   }
 
   const handleSubmitRawUsage = async () => {
-    if (!rawModalLot) return
+    if (!rawModalLot || isSavingRaw) return
     const sent = Number(rawQtySent) || 0
     const used = Number(rawQtyUsed) || 0
     if (used <= 0 || used > sent) {
@@ -212,7 +213,7 @@ export default function SauceStation() {
     exportStationLotsExcel({
       stationName: 'Divisi Saos Dimsum',
       divisionCode: 'SAOS',
-      dateStr: new Date().toISOString().slice(0, 10),
+      dateStr: getTodayWibStr(),
       lots: activeSauceTab === 'BAHAN' ? rawMaterialLots : outputSauceLots,
       operatorName: operatorName || operatorId || 'Operator Saos'
     })
@@ -318,12 +319,13 @@ export default function SauceStation() {
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      startScanSession('SAUCE_STATION', 'SCAN_IN')
                       openCameraScanner({
                         mode: 'UNIVERSAL',
                         title: `Scan In ${s.lotCode}`
                       })
-                    }
+                    }}
                     className="h-8 px-3 rounded-xl bg-[#8F6A16] hover:bg-[#7A5912] active:bg-[#664A0E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] shrink-0"
                     title={`Scan in lot ${s.lotCode}`}
                   >
@@ -631,41 +633,16 @@ export default function SauceStation() {
                 </div>
               </div>
 
-              {availableRawMaterials.length === 0 ? (
-                <div className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-5 text-center text-[#6B7B8D] text-xs">
-                  Belum ada bahan baku di ruangan.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {availableRawMaterials.map((item) => (
-                    <div
-                      key={item.lotCode}
-                      className="bg-[#F5F1EB] border border-[#EDE8DF] rounded-xl p-3 flex items-center justify-between text-xs gap-2"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-bold text-[#2C3E50] text-xs block truncate">
-                          {item.itemName || 'Bahan Baku Saos'}
-                        </span>
-                        <span className="font-mono text-[11px] text-[#6B7B8D] block">
-                          {item.lotCode}
-                        </span>
-                        <span className="text-[11px] text-[#6B7B8D] mt-0.5 block">
-                          Tersedia: <strong className="text-[#2C3E50] tabular-nums font-bold">{item.quantity}</strong> {item.unit || 'KG'}
-                        </span>
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => handleOpenRawModal(item)}
-                      >
-                        Gunakan
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <StationRawMaterialList
+                items={availableRawMaterials.map((item) => ({
+                  key: item.lotCode,
+                  lotCode: item.lotCode,
+                  itemName: item.itemName || 'Bahan Baku Saos',
+                  quantity: item.quantity,
+                  unit: item.unit || 'KG',
+                  onUse: () => handleOpenRawModal(item)
+                }))}
+              />
             </CardContent>
           </Card>
         </div>
@@ -729,7 +706,12 @@ export default function SauceStation() {
                   min="0"
                   max={rawQtySent}
                   value={rawQtyUsed}
-                  onChange={(e) => setRawQtyUsed(e.target.value)}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    const max = Number(rawQtySent) || 0
+                    if (v === '' || Number(v) <= max) setRawQtyUsed(v)
+                    else setRawQtyUsed(String(max))
+                  }}
                   className="flex-1 h-12 text-center text-lg font-bold tabular-nums bg-white border border-[#EDE8DF] rounded-xl text-[#2C3E50] focus:outline-none focus:border-[#4685ac]"
                 />
 
@@ -748,6 +730,31 @@ export default function SauceStation() {
               </div>
             </div>
 
+            {(Number(rawQtySent) || 0) - (Number(rawQtyUsed) || 0) > 0 && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#2C3E50] block">Tindakan sisa bahan</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'STORE_IN_ROOM', label: 'Simpan di ruangan' },
+                    { id: 'RETURN_TO_FRONTDESK', label: 'Retur ke Frontdesk' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setRawRemainingAction(opt.id)}
+                      className={`h-10 px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                        rawRemainingAction === opt.id
+                          ? 'bg-[#EEF5F9] border-[#4685ac] text-[#2C3E50]'
+                          : 'bg-white border-[#EDE8DF] text-[#6B7B8D] hover:bg-[#F5F1EB]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1">
               <label className="text-xs font-bold text-[#2C3E50] block">Catatan (opsional)</label>
               <input
@@ -763,7 +770,7 @@ export default function SauceStation() {
               <Button type="button" variant="secondary" fullWidth onClick={() => setRawModalLot(null)}>
                 Batal
               </Button>
-              <Button type="button" variant="primary" fullWidth loading={isSavingRaw} onClick={handleSubmitRawUsage}>
+              <Button type="button" variant="primary" fullWidth loading={isSavingRaw} disabled={isSavingRaw} onClick={handleSubmitRawUsage}>
                 Simpan pemakaian
               </Button>
             </div>

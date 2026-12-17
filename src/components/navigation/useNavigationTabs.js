@@ -237,8 +237,19 @@ export function useNavigationTabs() {
       })
     }
 
+    const ppicAnalyticsTabs = []
+    if (canAccess('ppic_sales:view', currentUser)) {
+      ppicAnalyticsTabs.push({
+        key: 'PPIC_SALES',
+        label: 'Penjualan',
+        icon: BarChart3,
+        isActive: !isProfileActive && activeProductionStage === 'PROD_2' && activeProd2Tab === 'PPIC_SALES',
+        onClick: () => setProd2Tab('PPIC_SALES')
+      })
+    }
+
     const canViewLogs = canAccess('logs:view', currentUser)
-    const isCrossStageLogs = canViewLogs && hasP1Operational && hasP2Operational
+    const isCrossStageLogs = canViewLogs && ((hasP1Operational && hasP2Operational) || (isPpicOnly && ppicAnalyticsTabs.length > 0))
     const p1LogsTab = {
       key: 'P1_LOGS',
       label: 'Riwayat',
@@ -255,7 +266,7 @@ export function useNavigationTabs() {
     }
 
     const p1SidebarItems = [...p1Tabs]
-    const p2SidebarItems = [...p2Tabs]
+    const p2SidebarItems = isPpicOnly ? [] : [...p2Tabs]
     const sharedMonitoringItems = []
 
     if (canViewLogs) {
@@ -279,20 +290,29 @@ export function useNavigationTabs() {
 
     const groups = []
     if (p1SidebarItems.length > 0) {
-      groups.push({ key: 'PROD_1', title: 'Produksi 1', shortTitle: 'P1', items: p1SidebarItems })
+      groups.push({
+        key: 'PROD_1',
+        title: isPpicOnly ? 'Produksi' : 'Produksi 1',
+        shortTitle: isPpicOnly ? 'Prod' : 'P1',
+        items: p1SidebarItems
+      })
     }
     if (p2SidebarItems.length > 0) {
       groups.push({ key: 'PROD_2', title: 'Produksi 2', shortTitle: 'P2', items: p2SidebarItems })
+    }
+    if (ppicAnalyticsTabs.length > 0) {
+      groups.push({ key: 'PPIC_DATA', title: 'Laporan', shortTitle: 'Lap', items: ppicAnalyticsTabs })
     }
     if (sharedMonitoringItems.length > 0) {
       groups.push({ key: 'MONITORING', title: 'Monitoring', shortTitle: 'Log', items: sharedMonitoringItems })
     }
 
     sidebarGroups = groups
-    sidebarTabs = [...p1SidebarItems, ...p2SidebarItems, ...sharedMonitoringItems]
+    sidebarTabs = [...p1SidebarItems, ...p2SidebarItems, ...ppicAnalyticsTabs, ...sharedMonitoringItems]
 
     const mobileP1Tabs = canViewLogs && (hasP1Operational || !hasP2Operational) ? [...p1Tabs, p1LogsTab] : p1Tabs
-    const mobileP2Tabs = canViewLogs && hasP2Operational ? [...p2Tabs, p2LogsTab] : p2Tabs
+    const mobileP2Source = isPpicOnly && ppicAnalyticsTabs.length > 0 ? ppicAnalyticsTabs : p2Tabs
+    const mobileP2Tabs = canViewLogs && (mobileP2Source.length > 0) ? [...mobileP2Source, p2LogsTab] : mobileP2Source
     const activeStageTabs =
       activeProductionStage === 'PROD_2' && mobileP2Tabs.length > 0
         ? mobileP2Tabs
@@ -308,6 +328,8 @@ export function useNavigationTabs() {
   else if (isProfileActive) activeLabel = 'Profil Pengguna'
   else if (activeProductionStage === 'PROD_2') {
     const p2Titles = {
+      PPIC_SALES: 'Laporan Penjualan',
+      PPIC_FG_STOCK: 'Stok Barang Jadi',
       INBOUND: 'Meja Cetak',
       ASSEMBLY: 'Meja Cetak',
       FREEZER: 'Packing & Freezer',

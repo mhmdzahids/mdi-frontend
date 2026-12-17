@@ -2,26 +2,46 @@ import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
 import { Html5Qrcode } from 'html5-qrcode'
 import { X, Camera, Zap, ZapOff } from 'lucide-react'
+import {
+  classifyCameraError,
+  requestCameraPermissionDirect,
+  startScannerWithFallback,
+  safeStopScanner
+} from '../../utils/cameraHelper'
 
 export default function POSCameraScannerModal({ isOpen, onClose, onScan, title = 'Scan Kemasan Dimsum' }) {
   const [torchOn, setTorchOn] = useState(false)
   const [cameraError, setCameraError] = useState(null)
   const [lastScanned, setLastScanned] = useState(null)
-  const [isProcessing, setIsProcessing] = useState(false)
+  const [retryNonce, setRetryNonce] = useState(0)
+  const [isRequestingPermission, setIsRequestingPermission] = useState(false)
 
   const scannerRef = useRef(null)
+  const isProcessingRef = useRef(false)
+  const onScanRef = useRef(onScan)
   const lastCodeRef = useRef({ code: '', time: 0 })
   const html5QrCodeId = 'pos-html5-camera-viewport'
 
   useEffect(() => {
+    onScanRef.current = onScan
+  }, [onScan])
+
+  useEffect(() => {
     if (!isOpen) return
 
-    let isMounted = true
+    let cancelled = false
     let scanner = null
+    let startPromise = null
+    let rafId = null
+
+    setCameraError(null)
 
     const startScanner = async () => {
+      if (cancelled) return
+      const container = document.getElementById(html5QrCodeId)
+      if (!container) return
+
       try {
-        setCameraError(null)
         scanner = new Html5Qrcode(html5QrCodeId)
         scannerRef.current = scanner
 
@@ -34,11 +54,11 @@ export default function POSCameraScannerModal({ isOpen, onClose, onScan, title =
           aspectRatio: 1.0
         }
 
-        await scanner.start(
-          { facingMode: 'environment' },
+        startPromise = startScannerWithFallback(scanner, {
+          facingMode: 'environment',
           config,
-          async (decodedText) => {
-            if (!isMounted || !decodedText) return
+          onSuccess: async (decodedText) => {
+            if (cancelled || !decodedText) return
             const clean = decodedText.trim().toUpperCase()
 
             const now = Date.now()
@@ -47,47 +67,76 @@ export default function POSCameraScannerModal({ isOpen, onClose, onScan, title =
               return
             }
 
-            if (isProcessing) return
-            setIsProcessing(true)
+            if (isProcessingRef.current) return
+            isProcessingRef.current = true
             lastCodeRef.current = { code: clean, time: now }
 
             try {
               setLastScanned(clean)
-              await onScan(clean)
+              if (onScanRef.current) {
+                await onScanRef.current(clean)
+              }
             } catch (err) {
               console.error('Scan error:', err)
             } finally {
               setTimeout(() => {
-                if (isMounted) setIsProcessing(false)
+                isProcessingRef.current = false
               }, 500)
             }
           },
-          () => {}
-        )
+          onFailure: () => {},
+          isCancelled: () => cancelled
+        })
+
+        await startPromise
       } catch (err) {
-        if (isMounted) {
-          setCameraError(err?.message || 'Gagal menyalakan kamera. Berikan izin akses kamera di browser.')
+        if (!cancelled) {
+          const classified = err && err.code && err.title ? err : classifyCameraError(err)
+          setCameraError(classified)
         }
       }
     }
 
-    startScanner()
+    rafId = window.requestAnimationFrame(() => {
+      if (!cancelled) {
+        startScanner()
+      }
+    })
 
     return () => {
-      isMounted = false
-      if (scannerRef.current) {
-        try {
-          if (scannerRef.current.isScanning) {
-            scannerRef.current.stop().catch(() => {}).then(() => {
-              scannerRef.current?.clear()
-            })
-          }
-        } catch {
-          // ignore
-        }
+      cancelled = true
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+      }
+      const instance = scanner || scannerRef.current
+      scannerRef.current = null
+      if (startPromise) {
+        Promise.resolve(startPromise)
+          .catch(() => {})
+          .finally(() => {
+            safeStopScanner(instance)
+          })
+      } else {
+        safeStopScanner(instance)
       }
     }
-  }, [isOpen, onScan, isProcessing])
+  }, [isOpen, retryNonce])
+
+  const handleRetryCamera = async () => {
+    if (isRequestingPermission) return
+    setIsRequestingPermission(true)
+    try {
+      const res = await requestCameraPermissionDirect('environment')
+      if (res.ok) {
+        setCameraError(null)
+        setRetryNonce((n) => n + 1)
+      } else {
+        setCameraError(res.error)
+      }
+    } finally {
+      setIsRequestingPermission(false)
+    }
+  }
 
   const toggleTorch = async () => {
     if (!scannerRef.current || !scannerRef.current.isScanning) return
@@ -180,18 +229,33 @@ export default function POSCameraScannerModal({ isOpen, onClose, onScan, title =
 
             {/* Kamera Error Fallback */}
             {cameraError && (
-              <div className="absolute inset-0 bg-neutral-900/90 flex flex-col items-center justify-center p-6 text-center space-y-3">
-                <span className="text-xs text-rose-400 font-bold">{cameraError}</span>
-                <span className="text-[11px] text-neutral-400">
-                  Gunakan input barcode manual atau scanner tembak fisik.
+              <div className="absolute inset-0 bg-neutral-900/95 flex flex-col items-center justify-center p-6 text-center space-y-2.5 z-10">
+                <span className="text-xs text-rose-400 font-bold">{cameraError.title}</span>
+                <span className="text-[11px] text-neutral-300 leading-relaxed max-w-[260px]">
+                  {cameraError.message}
                 </span>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 rounded-xl bg-white/20 text-white text-xs font-bold"
-                >
-                  Tutup Kamera
-                </button>
+                <span className="text-[10px] text-neutral-400">
+                  Atau gunakan input barcode manual / scanner tembak fisik.
+                </span>
+                <div className="flex items-center gap-2 pt-1">
+                  {cameraError.canRetry && (
+                    <button
+                      type="button"
+                      onClick={handleRetryCamera}
+                      disabled={isRequestingPermission}
+                      className="px-4 py-2 rounded-xl bg-[#4685ac] hover:bg-[#3A6B80] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {isRequestingPermission ? 'Meminta Izin...' : 'Coba Lagi / Izinkan Kamera'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 rounded-xl bg-white/20 hover:bg-white/30 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Tutup Kamera
+                  </button>
+                </div>
               </div>
             )}
           </div>

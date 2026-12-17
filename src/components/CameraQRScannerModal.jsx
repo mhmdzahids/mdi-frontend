@@ -3,6 +3,12 @@ import { Html5Qrcode } from 'html5-qrcode'
 import { useProduction1Store } from '../store/production1Store'
 import { XIcon, FlashIcon, SwitchCameraIcon, CheckIcon, AlertIcon, ScanIcon } from './Icons'
 import { useLockBodyScroll } from '../utils/useLockBodyScroll'
+import {
+  classifyCameraError,
+  requestCameraPermissionDirect,
+  startScannerWithFallback,
+  safeStopScanner
+} from '../utils/cameraHelper'
 
 function CameraScannerInner() {
   useLockBodyScroll(true)
@@ -27,6 +33,8 @@ function CameraScannerInner() {
   const [torchOn, setTorchOn] = useState(false)
   const [cameraError, setCameraError] = useState(null)
   const [isCameraActive, setIsCameraActive] = useState(false)
+  const [retryNonce, setRetryNonce] = useState(0)
+  const [isRequestingPermission, setIsRequestingPermission] = useState(false)
   const [lastScannedResult, setLastScannedResult] = useState(null)
 
   // Cooldown countdown visual state
@@ -107,12 +115,21 @@ function CameraScannerInner() {
     handleScanCodeRef.current = handleScanCode
   })
 
-  // Lifecycle Scanner Kamera
+  // Lifecycle Scanner Kamera (StrictMode-safe + Fallback Kamera + Klasifikasi Error Akurat)
   useEffect(() => {
-    let isMounted = true
+    let cancelled = false
     let html5QrCode = null
+    let startPromise = null
+    let rafId = null
+
+    setCameraError(null)
+    setIsCameraActive(false)
 
     const startScanner = async () => {
+      if (cancelled) return
+      const container = document.getElementById(html5QrCodeId)
+      if (!container) return
+
       try {
         html5QrCode = new Html5Qrcode(html5QrCodeId)
         scannerRef.current = html5QrCode
@@ -127,57 +144,75 @@ function CameraScannerInner() {
           aspectRatio: 1.0,
         }
 
-        await html5QrCode.start(
-          { facingMode: facingMode },
+        startPromise = startScannerWithFallback(html5QrCode, {
+          facingMode,
           config,
-          (decodedText) => {
-            if (isMounted && handleScanCodeRef.current) {
+          onSuccess: (decodedText) => {
+            if (!cancelled && handleScanCodeRef.current) {
               handleScanCodeRef.current(decodedText)
             }
           },
-          () => {
+          onFailure: () => {
             // Frame scan failure (abaikan, normal saat mencari frame QR)
-          }
-        )
+          },
+          isCancelled: () => cancelled
+        })
 
-        if (isMounted) {
+        await startPromise
+
+        if (!cancelled) {
           setIsCameraActive(true)
+          setCameraError(null)
         }
       } catch (err) {
-        if (isMounted) {
+        if (!cancelled) {
           setIsCameraActive(false)
-          setCameraError(
-            err?.message || 'Gagal mengakses kamera. Pastikan izin kamera aktif di browser.'
-          )
+          const classified = err && err.code && err.title ? err : classifyCameraError(err)
+          setCameraError(classified)
         }
       }
     }
 
-    // Delay sedikit agar DOM div viewport ter-render
-    const timer = setTimeout(() => {
-      startScanner()
-    }, 150)
+    rafId = window.requestAnimationFrame(() => {
+      if (!cancelled) {
+        startScanner()
+      }
+    })
 
     return () => {
-      isMounted = false
-      clearTimeout(timer)
-      if (scannerRef.current) {
-        if (scannerRef.current.isScanning) {
-          scannerRef.current
-            .stop()
-            .then(() => {
-              try {
-                scannerRef.current?.clear()
-              } catch {
-                // ignore
-              }
-            })
-            .catch(() => {})
-        }
-        scannerRef.current = null
+      cancelled = true
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId)
+      }
+      const instance = html5QrCode || scannerRef.current
+      scannerRef.current = null
+      if (startPromise) {
+        Promise.resolve(startPromise)
+          .catch(() => {})
+          .finally(() => {
+            safeStopScanner(instance)
+          })
+      } else {
+        safeStopScanner(instance)
       }
     }
-  }, [facingMode])
+  }, [facingMode, retryNonce])
+
+  const handleRetryCamera = async () => {
+    if (isRequestingPermission) return
+    setIsRequestingPermission(true)
+    try {
+      const res = await requestCameraPermissionDirect(facingMode)
+      if (res.ok) {
+        setCameraError(null)
+        setRetryNonce((n) => n + 1)
+      } else {
+        setCameraError(res.error)
+      }
+    } finally {
+      setIsRequestingPermission(false)
+    }
+  }
 
   // Toggle Senter / Flash
   const handleToggleTorch = async () => {
@@ -335,11 +370,24 @@ function CameraScannerInner() {
             </div>
           </div>
 
-          {/* Overlay Pesan Error Kamera jika izin ditolak */}
+          {/* Overlay Pesan Error Kamera dengan Diagnosis Akurat & Tombol Minta Izin */}
           {cameraError && (
-            <div className="absolute inset-0 bg-neutral-900/95 p-4 flex flex-col items-center justify-center text-center z-10 space-y-2">
-              <AlertIcon className="w-6 h-6 text-rose-500" />
-              <p className="text-xs text-rose-300 font-medium px-4">{cameraError}</p>
+            <div className="absolute inset-0 bg-neutral-900/95 p-5 flex flex-col items-center justify-center text-center z-10 space-y-2.5">
+              <AlertIcon className="w-7 h-7 text-rose-500" />
+              <p className="text-xs font-bold text-rose-300">{cameraError.title}</p>
+              <p className="text-[11px] text-neutral-300 leading-relaxed max-w-[260px]">
+                {cameraError.message}
+              </p>
+              {cameraError.canRetry && (
+                <button
+                  type="button"
+                  onClick={handleRetryCamera}
+                  disabled={isRequestingPermission}
+                  className="mt-1 px-4 py-2 rounded-xl bg-[#4685ac] hover:bg-[#3A6B80] active:scale-95 text-white text-xs font-bold cursor-pointer transition-all disabled:opacity-50"
+                >
+                  {isRequestingPermission ? 'Meminta Izin...' : 'Coba Lagi / Izinkan Kamera'}
+                </button>
+              )}
             </div>
           )}
 

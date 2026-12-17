@@ -16,6 +16,8 @@ const P1_STAGE_TABS = [
 ]
 
 const P2_STAGE_TABS = [
+  ['PPIC_SALES', 'ppic_sales:view'],
+  ['PPIC_FG_STOCK', 'ppic_fg_stock:view'],
   ['INBOUND', 'prod2_assembly:view'],
   ['ASSEMBLY', 'prod2_assembly:view'],
   ['FREEZER', 'prod2_packing:view'],
@@ -31,8 +33,56 @@ function resolveStageTab(currentTab, candidates, user, fallback) {
   return firstAllowed ? firstAllowed[0] : fallback
 }
 
+function isPpicOnlyUser(user) {
+  const roles = (user?.roles || [])
+    .map((r) => (typeof r === 'string' ? r : r?.name || ''))
+    .filter((r) => r && r !== 'Viewer')
+  return roles.length === 1 && roles[0] === 'PPIC'
+}
+
 let autoSyncInterval = null
 let lastTransitBumbuCount = 0
+
+export function getFgProductMeta(productTypeOrCode = 'FG_MIKA') {
+  const key = String(productTypeOrCode || 'FG_MIKA').toUpperCase()
+  if (key.includes('MIKA')) {
+    return {
+      id: 'FG_MIKA',
+      name: 'Dimsum Mika',
+      shortLabel: 'Mika',
+      pcs: 50,
+      title: 'DIMSUM MIKA (50 PCS)',
+      detail: 'Isi 50 Buah · Kulit 9 cm',
+      weight: '50 pcs',
+      unit: 'MIKA',
+      typeName: 'Dimsum Mika (50 Pcs)'
+    }
+  }
+  if (key.includes('VAKUM_150') || key.includes('VAKUM150')) {
+    return {
+      id: 'FG_VAKUM_150',
+      name: 'Dimsum Vakum 150',
+      shortLabel: 'Vakum 150',
+      pcs: 150,
+      title: 'DIMSUM VAKUM 150 (150 PCS)',
+      detail: 'Isi 150 Buah · Kulit 7 cm',
+      weight: '150 pcs',
+      unit: 'PACK',
+      typeName: 'Dimsum Vakum 150 (150 Pcs)'
+    }
+  }
+  return {
+    id: 'FG_VAKUM',
+    name: 'Dimsum Vakum',
+    shortLabel: 'Vakum 25',
+    pcs: 25,
+    title: 'DIMSUM VAKUM (25 PCS)',
+    detail: 'Isi 25 Buah · Frozen Seal',
+    weight: '25 pcs',
+    unit: 'PACK',
+    typeName: 'Dimsum Vakum (25 Pcs)'
+  }
+}
 
 export function calculatePlanMetrics(plan = {}) {
   const orderMika = plan.orderMika !== undefined
@@ -43,12 +93,16 @@ export function calculatePlanMetrics(plan = {}) {
     ? Math.max(0, parseInt(plan.orderVakum, 10) || 0)
     : (Math.max(0, parseInt(plan.onlineVakum, 10) || 0) + Math.max(0, parseInt(plan.offlineVakum, 10) || 0))
 
+  const orderVakum150 = Math.max(0, parseInt(plan.orderVakum150, 10) || 0)
+
   const bumperMika = Math.max(0, parseInt(plan.bumperMika, 10) || 0)
   const bumperVakum = Math.max(0, parseInt(plan.bumperVakum, 10) || 0)
+  const bumperVakum150 = Math.max(0, parseInt(plan.bumperVakum150, 10) || 0)
 
   const totalMika = orderMika + bumperMika
   const totalVakum = orderVakum + bumperVakum
-  const totalPcs = (totalMika * 50) + (totalVakum * 25)
+  const totalVakum150 = orderVakum150 + bumperVakum150
+  const totalPcs = (totalMika * 50) + (totalVakum * 25) + (totalVakum150 * 150)
 
   // 1 butir dimsum butuh ~17 gram adonan kalis
   const doughKg = Math.round((totalPcs * 17) / 1000)
@@ -85,14 +139,17 @@ export function calculatePlanMetrics(plan = {}) {
   return {
     orderMika,
     orderVakum,
+    orderVakum150,
     onlineMika: orderMika,
     onlineVakum: orderVakum,
     offlineMika: 0,
     offlineVakum: 0,
     bumperMika,
     bumperVakum,
+    bumperVakum150,
     totalMika,
     totalVakum,
+    totalVakum150,
     totalPcs,
     doughKg,
     recommendedGilingan,
@@ -139,6 +196,8 @@ export const useProduction1Store = create(
       userRole: 'OPERATOR', // 'OPERATOR' (Pegawai Lapangan: Scan In/Out & Tempel) | 'STAKEHOLDER' (PIC: Target, Generate & Print QR)
 
       // Autentikasi & Dev Mode Quick Switcher
+      isAuthenticated: false,
+      authChecked: false,
       authToken: null,
       currentUser: null,
       isDevMode: false, // Default non-aktif untuk keamanan mode produksi
@@ -173,24 +232,27 @@ export const useProduction1Store = create(
       publishedBy: null,
       lastSavedDraftAt: null,
       dailyPlan: {
-        planDate: new Date().toISOString().slice(0, 10),
+        planDate: new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10),
         orderMika: 0,
         orderVakum: 0,
+        orderVakum150: 0,
         onlineVakum: 0,
         onlineMika: 0,
         offlineMika: 0,
         offlineVakum: 0,
         bumperMika: 0,
         bumperVakum: 0,
+        bumperVakum150: 0,
         totalMika: 0,
         totalVakum: 0,
+        totalVakum150: 0,
         totalPcs: 0,
         doughKg: 0,
         targetGilingan: 0
       },
 
       setDailyPlan: (planInput) => {
-        const todayStr = new Date().toISOString().slice(0, 10)
+        const todayStr = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10)
         const metrics = calculatePlanMetrics(planInput)
         const newTarget = (planInput.manualGilingan !== undefined && planInput.manualGilingan !== '')
           ? metrics.targetGilingan
@@ -209,6 +271,7 @@ export const useProduction1Store = create(
             target_gilingan: newTarget,
             target_mika_pax: metrics.totalMika || 0,
             target_vakum_pax: metrics.totalVakum || 0,
+            target_vakum_150_pax: metrics.totalVakum150 || 0,
             created_by: get().operatorId || 'STAKEHOLDER'
           })
         }).catch(() => { })
@@ -282,6 +345,15 @@ export const useProduction1Store = create(
           name: 'Dimsum Vakum',
           description: 'Dimsum beku isi 25 pcs kemasan vakum menggunakan kulit pangsit 7 cm.',
           spec: '25 Pcs / Pack',
+          isDisplayActive: true
+        },
+        {
+          id: 'FG_VAKUM_150',
+          name: 'Dimsum Vakum 150',
+          description: 'Dimsum beku isi 150 pcs kemasan vakum menggunakan kulit 7 cm.',
+          spec: '150 Pcs / Pack',
+          price: 120000,
+          is_active: true,
           isDisplayActive: true
         }
       ],
@@ -600,7 +672,7 @@ export const useProduction1Store = create(
               let expectedTab = user.default_prod2_tab || 'INBOUND'
               if (expectedTab === 'PACKING') expectedTab = 'FREEZER'
               if (expectedTab === 'SALES') expectedTab = 'PRODUCTS'
-              const allowedStandaloneProd2 = ['LOGS', 'POS', 'POS_QUEUE', 'POS_RECAP', 'POS_MANAGE', 'PRODUCTS']
+              const allowedStandaloneProd2 = ['LOGS', 'POS', 'POS_QUEUE', 'POS_RECAP', 'POS_MANAGE', 'PRODUCTS', 'PPIC_SALES', 'PPIC_FG_STOCK']
               if (!allowedStandaloneProd2.includes(targetProd2Tab)) {
                 targetProd2Tab = expectedTab
               }
@@ -2011,12 +2083,12 @@ export const useProduction1Store = create(
         }
       },
 
-      // Selesai Batch Cetak: Terbitkan FG Mika (50 pcs) & FG Vakum (25 pcs)
-      completeAssemblyBatch: async ({ doughCodes, wrapperCodes, mikaQty, vakumQty, notes }) => {
+      // Selesai Batch Cetak: Terbitkan FG Mika (50 pcs), FG Vakum (25 pcs), & FG Vakum 150 (150 pcs)
+      completeAssemblyBatch: async ({ doughCodes, wrapperCodes, mikaQty, vakumQty, vakum150Qty = 0, notes }) => {
         const state = get()
-        if (mikaQty <= 0 && vakumQty <= 0) {
+        if ((mikaQty || 0) <= 0 && (vakumQty || 0) <= 0 && (vakum150Qty || 0) <= 0) {
           playErrorBeep()
-          set({ actionFeedback: { type: 'error', message: 'Isi minimal 1 mika atau 1 vakum.' } })
+          set({ actionFeedback: { type: 'error', message: 'Isi minimal 1 kemasan produk jadi.' } })
           return false
         }
 
@@ -2029,6 +2101,7 @@ export const useProduction1Store = create(
               wrapper_lot_codes: wrapperCodes || [],
               mika_output_qty: Number(mikaQty) || 0,
               vakum_output_qty: Number(vakumQty) || 0,
+              vakum_150_output_qty: Number(vakum150Qty) || 0,
               operator_id: state.operatorId,
               operator_role: state.userRole === 'STAKEHOLDER' ? 'CHECKER' : 'OPERATOR_CETAK',
               notes: notes || null
@@ -2046,19 +2119,21 @@ export const useProduction1Store = create(
           const timestamp = new Date().toLocaleTimeString('id-ID', { hour12: false })
           const mikaCount = createdFgLots.filter((l) => l.lot_type === 'FG_MIKA').length
           const vakumCount = createdFgLots.filter((l) => l.lot_type === 'FG_VAKUM').length
+          const vakum150Count = createdFgLots.filter((l) => l.lot_type === 'FG_VAKUM_150').length
 
-          let msg = 'Selesai batch: '
-          if (mikaCount > 0 && vakumCount > 0) msg += `${mikaCount} Mika, ${vakumCount} Vakum dicetak.`
-          else if (mikaCount > 0) msg += `${mikaCount} Mika dicetak.`
-          else msg += `${vakumCount} Vakum dicetak.`
+          const parts = []
+          if (mikaCount > 0) parts.push(`${mikaCount} Mika`)
+          if (vakumCount > 0) parts.push(`${vakumCount} Vakum 25`)
+          if (vakum150Count > 0) parts.push(`${vakum150Count} Vakum 150`)
+          const msg = `Selesai batch: ${parts.join(', ')} dicetak.`
 
           const mappedFgLots = createdFgLots.map((l) => {
-            const isMika = l.lot_type === 'FG_MIKA'
+            const meta = getFgProductMeta(l.lot_type || l.lot_qr_code)
             return {
               lotCode: l.lot_qr_code,
-              title: isMika ? 'DIMSUM MIKA (50 PCS)' : 'DIMSUM VAKUM (25 PCS)',
-              detail: isMika ? 'Isi 50 Buah · Kulit 9 cm' : 'Isi 25 Buah · Frozen Seal',
-              weight: isMika ? '50 pcs' : '25 pcs',
+              title: meta.title,
+              detail: meta.detail,
+              weight: meta.weight,
               createdAt: timestamp
             }
           })
@@ -2125,7 +2200,7 @@ export const useProduction1Store = create(
 
           const createdTray = await res.json()
           playSuccessBeep()
-          const typeLabel = (productType === 'FG_VAKUM') ? 'Vakum' : 'Mika'
+          const typeLabel = getFgProductMeta(productType).shortLabel
           set({
             actionFeedback: {
               type: 'success',
@@ -2379,11 +2454,11 @@ export const useProduction1Store = create(
       },
 
       // Konversi Bahan Menjadi Kemasan Jadi (Mika/Vakum) & Cetak Label QR FG
-      completePackingToFG: async ({ trayCodes, doughCodes, wrapperCodes, mikaQty, vakumQty, rejectPcs, sauceCodes, notes }) => {
+      completePackingToFG: async ({ trayCodes, doughCodes, wrapperCodes, mikaQty, vakumQty, vakum150Qty = 0, rejectPcs, sauceCodes, notes }) => {
         const state = get()
-        if (mikaQty <= 0 && vakumQty <= 0) {
+        if ((mikaQty || 0) <= 0 && (vakumQty || 0) <= 0 && (vakum150Qty || 0) <= 0) {
           playErrorBeep()
-          set({ actionFeedback: { type: 'error', message: 'Isi minimal 1 mika atau 1 vakum.' } })
+          set({ actionFeedback: { type: 'error', message: 'Isi minimal 1 kemasan produk jadi.' } })
           return false
         }
 
@@ -2397,6 +2472,7 @@ export const useProduction1Store = create(
               wrapper_lot_codes: wrapperCodes || null,
               mika_output_qty: Number(mikaQty) || 0,
               vakum_output_qty: Number(vakumQty) || 0,
+              vakum_150_output_qty: Number(vakum150Qty) || 0,
               reject_pcs: Number(rejectPcs) || 0,
               sauce_lot_codes: sauceCodes || [],
               operator_id: state.operatorId || 'OPR-PACKING',
@@ -2416,19 +2492,21 @@ export const useProduction1Store = create(
           const timestamp = new Date().toLocaleTimeString('id-ID', { hour12: false })
           const mikaCount = createdFgLots.filter((l) => l.lot_type === 'FG_MIKA').length
           const vakumCount = createdFgLots.filter((l) => l.lot_type === 'FG_VAKUM').length
+          const vakum150Count = createdFgLots.filter((l) => l.lot_type === 'FG_VAKUM_150').length
 
-          let msg = 'Selesai packing: '
-          if (mikaCount > 0 && vakumCount > 0) msg += `${mikaCount} Mika & ${vakumCount} Vakum diterbitkan.`
-          else if (mikaCount > 0) msg += `${mikaCount} Mika diterbitkan.`
-          else msg += `${vakumCount} Vakum diterbitkan.`
+          const parts = []
+          if (mikaCount > 0) parts.push(`${mikaCount} Mika`)
+          if (vakumCount > 0) parts.push(`${vakumCount} Vakum 25`)
+          if (vakum150Count > 0) parts.push(`${vakum150Count} Vakum 150`)
+          const msg = `Selesai packing: ${parts.join(' & ')} diterbitkan.`
 
           const mappedFgLots = createdFgLots.map((l) => {
-            const isMika = l.lot_type === 'FG_MIKA'
+            const meta = getFgProductMeta(l.lot_type || l.lot_qr_code)
             return {
               lotCode: l.lot_qr_code,
-              title: isMika ? 'DIMSUM MIKA (50 PCS)' : 'DIMSUM VAKUM (25 PCS)',
-              detail: isMika ? 'Isi 50 Buah · Kulit 9 cm' : 'Isi 25 Buah · Frozen Seal',
-              weight: isMika ? '50 pcs' : '25 pcs',
+              title: meta.title,
+              detail: meta.detail,
+              weight: meta.weight,
               createdAt: timestamp
             }
           })
@@ -2918,6 +2996,7 @@ export const useProduction1Store = create(
           cleanText.startsWith('AD-') ||
           cleanText.startsWith('KL-') ||
           cleanText.startsWith('SA-') ||
+          cleanText.startsWith('SS-') ||
           cleanText.startsWith('OUT-')
         ) {
           // Tentukan stasiun aktif operator saat ini
@@ -2925,8 +3004,8 @@ export const useProduction1Store = create(
           if (state.activeScanSession?.station) {
             currentStation = state.activeScanSession.station
           } else if (state.activeProductionStage === 'PROD_2') {
-            // Sesuai aturan: Saos diterima di Meja Packing (FINISHING_STATION), Adonan & Kulit di Meja Cetak (ASSEMBLY_STATION)
-            if (cleanText.startsWith('SA-')) {
+            // Saos & Bahan Kemasan diterima di Meja Packing (FINISHING_STATION), Adonan & Kulit di Meja Cetak (ASSEMBLY_STATION)
+            if (cleanText.startsWith('SA-') || cleanText.startsWith('SS-') || cleanText.startsWith('OUT-SA-') || cleanText.startsWith('OUT-KM-')) {
               currentStation = 'FINISHING_STATION'
             } else {
               currentStation = 'ASSEMBLY_STATION'
@@ -3096,11 +3175,11 @@ export const useProduction1Store = create(
       // BACKGROUND AUTO-SYNC & INITIAL DATA FETCH ENGINE
       // =========================================================================
       startAutoSync: () => {
-        if (!get().authToken) return
+        if (!get().isAuthenticated && !get().authToken) return
         if (autoSyncInterval) return
         get().fetchInitialData(true)
         autoSyncInterval = setInterval(() => {
-          if (!get().authToken) {
+          if (!get().isAuthenticated && !get().authToken) {
             get().stopAutoSync()
             return
           }
@@ -3116,7 +3195,7 @@ export const useProduction1Store = create(
       },
 
       fetchInitialData: async (isSilent = false) => {
-        if (!get().authToken) return
+        if (!get().isAuthenticated && !get().authToken) return
         if (!isSilent) {
           set({ isSyncing: true })
         }
@@ -3139,14 +3218,17 @@ export const useProduction1Store = create(
               planDate: todayStr,
               orderMika: 0,
               orderVakum: 0,
+              orderVakum150: 0,
               onlineVakum: 0,
               onlineMika: 0,
               offlineMika: 0,
               offlineVakum: 0,
               bumperMika: 0,
               bumperVakum: 0,
+              bumperVakum150: 0,
               totalMika: 0,
               totalVakum: 0,
+              totalVakum150: 0,
               totalPcs: 0,
               doughKg: 0,
               targetGilingan: 0
@@ -3165,12 +3247,13 @@ export const useProduction1Store = create(
               const gilinganChanged = get().targetGilingan !== (activePlan.target_gilingan || 0)
               const mikaChanged = (currentPlan?.totalMika ?? 0) !== (activePlan.target_mika_pax ?? 0)
               const vakumChanged = (currentPlan?.totalVakum ?? 0) !== (activePlan.target_vakum_pax ?? 0)
+              const vakum150Changed = (currentPlan?.totalVakum150 ?? 0) !== (activePlan.target_vakum_150_pax ?? 0)
               const statusChanged = get().planStatus !== (activePlan.status || 'DRAFT')
               const versionChanged = get().planVersion !== (activePlan.version || 1)
               const batchesLengthChanged = (get().planBatches || []).length !== (activePlan.batches || []).length
 
               // Update state jika ada perubahan nyata dari backend
-              if (planIdChanged || gilinganChanged || mikaChanged || vakumChanged || statusChanged || versionChanged || batchesLengthChanged) {
+              if (planIdChanged || gilinganChanged || mikaChanged || vakumChanged || vakum150Changed || statusChanged || versionChanged || batchesLengthChanged) {
                 set((s) => ({
                   planStatus: activePlan.status || 'DRAFT',
                   planVersion: activePlan.version || 1,
@@ -3184,15 +3267,19 @@ export const useProduction1Store = create(
                     planDate: activePlan.plan_date || todayStr,
                     orderMika: activePlan.order_mika !== undefined && activePlan.order_mika !== null ? activePlan.order_mika : (s.dailyPlan?.orderMika ?? 0),
                     orderVakum: activePlan.order_vakum !== undefined && activePlan.order_vakum !== null ? activePlan.order_vakum : (s.dailyPlan?.orderVakum ?? 0),
+                    orderVakum150: activePlan.order_vakum_150 !== undefined && activePlan.order_vakum_150 !== null ? activePlan.order_vakum_150 : (s.dailyPlan?.orderVakum150 ?? 0),
                     bumperMika: activePlan.bumper_mika !== undefined && activePlan.bumper_mika !== null ? activePlan.bumper_mika : (s.dailyPlan?.bumperMika ?? 0),
                     bumperVakum: activePlan.bumper_vakum !== undefined && activePlan.bumper_vakum !== null ? activePlan.bumper_vakum : (s.dailyPlan?.bumperVakum ?? 0),
+                    bumperVakum150: activePlan.bumper_vakum_150 !== undefined && activePlan.bumper_vakum_150 !== null ? activePlan.bumper_vakum_150 : (s.dailyPlan?.bumperVakum150 ?? 0),
                     manualGilingan: activePlan.manual_gilingan !== undefined ? activePlan.manual_gilingan : (s.dailyPlan?.manualGilingan ?? null),
                     manualBumbuKarung: activePlan.manual_bumbu !== undefined ? activePlan.manual_bumbu : (s.dailyPlan?.manualBumbuKarung ?? null),
                     targetGilingan: activePlan.target_gilingan || 0,
                     totalMika: activePlan.target_mika_pax ?? s.dailyPlan?.totalMika ?? 0,
                     totalVakum: activePlan.target_vakum_pax ?? s.dailyPlan?.totalVakum ?? 0,
+                    totalVakum150: activePlan.target_vakum_150_pax ?? s.dailyPlan?.totalVakum150 ?? 0,
                     targetMikaPax: activePlan.target_mika_pax || 0,
-                    targetVakumPax: activePlan.target_vakum_pax || 0
+                    targetVakumPax: activePlan.target_vakum_pax || 0,
+                    targetVakum150Pax: activePlan.target_vakum_150_pax || 0
                   }
                 }))
               }
@@ -3437,15 +3524,15 @@ export const useProduction1Store = create(
                 })
 
               const fgLots = dbLots
-                .filter((l) => l.lot_type === 'FG_MIKA' || l.lot_type === 'FG_VAKUM')
+                .filter((l) => l.lot_type === 'FG_MIKA' || l.lot_type === 'FG_VAKUM' || l.lot_type === 'FG_VAKUM_150')
                 .map((l) => {
-                  const isMika = l.lot_type === 'FG_MIKA'
+                  const meta = getFgProductMeta(l.lot_type || l.lot_qr_code)
                   return {
                     lotCode: l.lot_qr_code,
                     type: l.lot_type,
-                    typeName: isMika ? 'Dimsum Mika (50 Pcs)' : 'Dimsum Vakum (25 Pcs)',
-                    quantity: Number(l.quantity) || (isMika ? 50 : 25),
-                    unit: l.unit || (isMika ? 'MIKA' : 'PACK'),
+                    typeName: meta.typeName,
+                    quantity: Number(l.quantity) || meta.pcs,
+                    unit: l.unit || meta.unit,
                     status: l.current_status,
                     stationId: l.current_station,
                     createdDate: formatBackendLotDate(l.lot_qr_code, l.created_at),
@@ -3459,13 +3546,17 @@ export const useProduction1Store = create(
               const trayLots = dbLots
                 .filter((l) => l.lot_type === 'WADAH_CETAK' || l.lot_type === 'WADAH_MIKA' || l.lot_type === 'WADAH_VAKUM' || (l.lot_type && l.lot_type.startsWith('WADAH_')))
                 .map((l) => {
-                  const isVakum = l.lot_type === 'WADAH_VAKUM' || l.lot_qr_code.includes('VAK')
+                  const rawType = (l.lot_type || '').toUpperCase()
+                  const rawCode = (l.lot_qr_code || '').toUpperCase()
+                  const isVakum150 = rawType.includes('VAKUM_150') || rawType.includes('VAKUM150') || rawCode.includes('VAK150') || rawCode.includes('VAKUM150')
+                  const isVakum = !isVakum150 && (rawType === 'WADAH_VAKUM' || rawCode.includes('VAK'))
+                  const prodType = isVakum150 ? 'FG_VAKUM_150' : isVakum ? 'FG_VAKUM' : 'FG_MIKA'
                   return {
                     lotCode: l.lot_qr_code,
                     planId: l.plan_id || state.activePlanId,
                     trayCount: Number(l.quantity) || 1,
-                    productType: isVakum ? 'FG_VAKUM' : 'FG_MIKA',
-                    productLabel: isVakum ? 'Dimsum Vakum' : 'Dimsum Mika',
+                    productType: prodType,
+                    productLabel: getFgProductMeta(prodType).name,
                     photoEvidence: l.photo_evidence || null,
                     status: l.current_status,
                     stationId: l.current_station,
@@ -3554,11 +3645,16 @@ export const useProduction1Store = create(
           let prod2Tab = data.user.default_prod2_tab || 'INBOUND'
           if (prod2Tab === 'PACKING') prod2Tab = 'FREEZER'
           if (prod2Tab === 'SALES') prod2Tab = 'PRODUCTS'
+          if (isPpicOnlyUser(data.user) && canAccess('ppic_sales:view', data.user)) {
+            prod2Tab = 'PPIC_SALES'
+          }
 
           setApiAuthToken(data.access_token)
 
           if (data.user.is_superadmin) {
             set({
+              isAuthenticated: true,
+              authChecked: true,
               authToken: data.access_token,
               currentUser: data.user,
               operatorId: data.user.operator_id,
@@ -3595,6 +3691,8 @@ export const useProduction1Store = create(
           }
 
           set({
+            isAuthenticated: true,
+            authChecked: true,
             authToken: data.access_token,
             currentUser: data.user,
             operatorId: data.user.operator_id,
@@ -3633,12 +3731,16 @@ export const useProduction1Store = create(
           if (!res.ok) {
             throw new Error(data.detail || 'Gagal mengubah password.')
           }
-          set({
+          if (data.access_token) {
+            setApiAuthToken(data.access_token)
+          }
+          set((s) => ({
+            authToken: data.access_token || s.authToken,
             actionFeedback: {
               type: 'success',
               message: data.message || 'Password berhasil diperbarui'
             }
-          })
+          }))
           return { success: true, message: data.message }
         } catch (err) {
           set({
@@ -3651,6 +3753,45 @@ export const useProduction1Store = create(
         }
       },
 
+      hydrateSession: async () => {
+        try {
+          const res = await apiFetch('/api/v1/auth/me', { silent: true, skipAuthRedirect: true })
+          if (!res.ok) {
+            setApiAuthToken(null)
+            set({
+              isAuthenticated: false,
+              authChecked: true,
+              authToken: null,
+              currentUser: null
+            })
+            return null
+          }
+          const data = await res.json()
+          if (data && data.username) {
+            set({
+              isAuthenticated: true,
+              authChecked: true,
+              currentUser: data,
+              operatorId: data.operator_id || 'OPR',
+              operatorName: data.full_name || data.username,
+              userRole: data.is_superadmin ? 'SUPERADMIN' : (data.role || 'OPERATOR'),
+              ...(data.is_superadmin ? { isAdminActive: true } : {})
+            })
+            return data
+          }
+        } catch {
+          // Offline / cookie absent
+        }
+        setApiAuthToken(null)
+        set({
+          isAuthenticated: false,
+          authChecked: true,
+          authToken: null,
+          currentUser: null
+        })
+        return null
+      },
+
       fetchCurrentUserProfile: async () => {
         try {
           const res = await apiFetch('/api/v1/auth/me', { silent: true })
@@ -3658,6 +3799,8 @@ export const useProduction1Store = create(
           const data = await res.json()
           if (data && data.username) {
             set((s) => ({
+              isAuthenticated: true,
+              authChecked: true,
               currentUser: {
                 ...(s.currentUser || {}),
                 ...data
@@ -3690,11 +3833,16 @@ export const useProduction1Store = create(
           let prod2Tab = data.user.default_prod2_tab || 'INBOUND'
           if (prod2Tab === 'PACKING') prod2Tab = 'FREEZER'
           if (prod2Tab === 'SALES') prod2Tab = 'PRODUCTS'
+          if (isPpicOnlyUser(data.user) && canAccess('ppic_sales:view', data.user)) {
+            prod2Tab = 'PPIC_SALES'
+          }
 
           setApiAuthToken(data.access_token)
 
           if (data.user.is_superadmin) {
             set({
+              isAuthenticated: true,
+              authChecked: true,
               authToken: data.access_token,
               currentUser: data.user,
               operatorId: data.user.operator_id,
@@ -3731,6 +3879,8 @@ export const useProduction1Store = create(
           }
 
           set({
+            isAuthenticated: true,
+            authChecked: true,
             authToken: data.access_token,
             currentUser: data.user,
             operatorId: data.user.operator_id,
@@ -3755,15 +3905,38 @@ export const useProduction1Store = create(
         }
       },
 
-      logout: () => {
+      logout: (options = {}) => {
         get().stopAutoSync()
+        if (!options?.skipRemote) {
+          apiFetch('/api/v1/auth/logout', {
+            method: 'POST',
+            silent: true,
+            skipAuthRedirect: true
+          }).catch(() => {})
+        }
         setApiAuthToken(null)
         set({
+          isAuthenticated: false,
+          authChecked: true,
           authToken: null,
           currentUser: null,
           isDevMode: false,
           isProfileActive: false,
           isAdminActive: false,
+          meatLots: [],
+          seasoningLots: [],
+          doughLots: [],
+          wrapperLots: [],
+          sauceLots: [],
+          finishedGoodsLots: [],
+          trayLots: [],
+          custodyLogs: [],
+          salesReceiptLogs: [],
+          supplierInboundList: [],
+          supplierOutboundList: [],
+          dailyNotesList: [],
+          dailyRecapData: null,
+          catalogProducts: [],
           actionFeedback: { type: 'info', message: 'Anda telah logout dari sistem.' }
         })
         try {
@@ -3861,12 +4034,14 @@ export const useProduction1Store = create(
               planDate: todayStr,
               orderMika: 0,
               orderVakum: 0,
+              orderVakum150: 0,
               onlineVakum: 0,
               onlineMika: 0,
               offlineMika: 0,
               offlineVakum: 0,
               bumperMika: 0,
               bumperVakum: 0,
+              bumperVakum150: 0,
               manualGilingan: null,
               manualBumbuKarung: null,
               targetKulitBal: 0,
@@ -3877,6 +4052,7 @@ export const useProduction1Store = create(
               targetSaosVakumBal: 0,
               totalMika: 0,
               totalVakum: 0,
+              totalVakum150: 0,
               totalPcs: 0,
               doughKg: 0,
               targetGilingan: 0
@@ -3922,8 +4098,10 @@ export const useProduction1Store = create(
           version: state.planVersion || 1,
           order_mika: draftData.orderMika !== undefined ? Number(draftData.orderMika) : Number(state.dailyPlan.orderMika || 0),
           order_vakum: draftData.orderVakum !== undefined ? Number(draftData.orderVakum) : Number(state.dailyPlan.orderVakum || 0),
+          order_vakum_150: draftData.orderVakum150 !== undefined ? Number(draftData.orderVakum150) : Number(state.dailyPlan.orderVakum150 || 0),
           bumper_mika: draftData.bumperMika !== undefined ? Number(draftData.bumperMika) : Number(state.dailyPlan.bumperMika || 0),
           bumper_vakum: draftData.bumperVakum !== undefined ? Number(draftData.bumperVakum) : Number(state.dailyPlan.bumperVakum || 0),
+          bumper_vakum_150: draftData.bumperVakum150 !== undefined ? Number(draftData.bumperVakum150) : Number(state.dailyPlan.bumperVakum150 || 0),
           manual_gilingan: draftData.manualGilingan !== undefined && draftData.manualGilingan !== '' && draftData.manualGilingan !== null
             ? Number(draftData.manualGilingan)
             : null,
@@ -3972,8 +4150,10 @@ export const useProduction1Store = create(
               ...s.dailyPlan,
               orderMika: savedPlan.order_mika,
               orderVakum: savedPlan.order_vakum,
+              orderVakum150: savedPlan.order_vakum_150,
               bumperMika: savedPlan.bumper_mika,
               bumperVakum: savedPlan.bumper_vakum,
+              bumperVakum150: savedPlan.bumper_vakum_150,
               manualGilingan: savedPlan.manual_gilingan,
               manualBumbuKarung: savedPlan.manual_bumbu,
               targetKulitBal: savedPlan.target_kulit_bal,
@@ -4087,6 +4267,7 @@ export const useProduction1Store = create(
             plan_id: payload.plan_id || get().activePlanId,
             add_mika_packs: payload.add_mika_packs || 0,
             add_vakum_packs: payload.add_vakum_packs || 0,
+            add_vakum_150_packs: payload.add_vakum_150_packs || 0,
             manual_add_gilingan: payload.manual_add_gilingan !== undefined ? payload.manual_add_gilingan : null,
             manual_add_bumbu: payload.manual_add_bumbu !== undefined ? payload.manual_add_bumbu : null,
             manual_add_kulit: payload.manual_add_kulit !== undefined ? payload.manual_add_kulit : null,
@@ -4115,7 +4296,8 @@ export const useProduction1Store = create(
               confirmed_delta_kulit: Number(payload.confirmed_delta_kulit || 0),
               confirmed_delta_saos: Number(payload.confirmed_delta_saos || 0),
               add_mika_packs: Number(payload.add_mika_packs || 0),
-              add_vakum_packs: Number(payload.add_vakum_packs || 0)
+              add_vakum_packs: Number(payload.add_vakum_packs || 0),
+              add_vakum_150_packs: Number(payload.add_vakum_150_packs || 0)
             })
           })
           if (!res.ok) {
@@ -4321,7 +4503,7 @@ export const useProduction1Store = create(
             }
           }))
           if (outboundData.target_station && outboundData.target_station !== 'UMUM') {
-            get().syncTodayFromDatabase?.()
+            get().fetchInitialData?.(true)
           }
           return created
         } catch (err) {
@@ -4334,6 +4516,71 @@ export const useProduction1Store = create(
             }
           })
           throw err
+        }
+      },
+
+      pendingReturns: [],
+
+      fetchPendingReturns: async () => {
+        try {
+          const res = await apiFetch('/api/v1/production1/supplier-returns/pending')
+          if (!res.ok) return []
+          const data = await res.json()
+          const list = Array.isArray(data) ? data : []
+          set({ pendingReturns: list })
+          return list
+        } catch {
+          return []
+        }
+      },
+
+      acceptSupplierReturn: async (lotCode) => {
+        try {
+          const res = await apiFetch(`/api/v1/production1/supplier-returns/${encodeURIComponent(lotCode)}/accept`, {
+            method: 'POST'
+          })
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}))
+            throw new Error(errData.detail || `Server error (${res.status})`)
+          }
+          const result = await res.json()
+          playSuccessBeep()
+          set({
+            actionFeedback: {
+              type: 'success',
+              message: `Retur ${lotCode} (${result.quantity_restored} ${result.unit}) diterima kembali ke stok.`
+            }
+          })
+          await Promise.all([
+            get().fetchPendingReturns?.(),
+            get().fetchSupplierInbound?.(null, null, null, true),
+            get().fetchSupplierOutbound?.(null, null, null, true),
+            get().fetchInitialData?.(true)
+          ])
+          return result
+        } catch (err) {
+          playErrorBeep()
+          set({
+            actionFeedback: {
+              type: 'error',
+              message: err?.message || 'Gagal menerima retur bahan.'
+            }
+          })
+          throw err
+        }
+      },
+
+      logQrReprint: async (lotCodes = [], layoutMode = 'single') => {
+        try {
+          const codes = (lotCodes || []).map((c) => String(c || '').trim()).filter(Boolean)
+          if (codes.length === 0) return
+          await apiFetch('/api/v1/production1/lots/reprint-audit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lot_codes: codes, layout_mode: layoutMode })
+          })
+        } catch {
+          // Audit log non-blocking terhadap aksi cetak
         }
       },
 
@@ -4433,29 +4680,10 @@ export const useProduction1Store = create(
         activeProd2Tab: state.activeProd2Tab,
         employeeDateScope: state.employeeDateScope,
         planDetailMode: state.planDetailMode,
-        meatLots: state.meatLots,
-        seasoningLots: state.seasoningLots,
-        doughLots: state.doughLots,
-        wrapperLots: state.wrapperLots,
-        sauceLots: state.sauceLots,
-        finishedGoodsLots: state.finishedGoodsLots,
-        catalogProducts: state.catalogProducts,
         dispatchScanMode: state.dispatchScanMode,
-        custodyLogs: state.custodyLogs,
-        targetGilingan: state.targetGilingan,
-        dailyPlan: state.dailyPlan,
-        planStatus: state.planStatus,
-        planVersion: state.planVersion,
-        activePlanId: state.activePlanId,
-        operatorId: state.operatorId,
-        operatorName: state.operatorName,
-        userRole: state.userRole,
-        authToken: state.authToken,
-        currentUser: state.currentUser,
         isAdminActive: state.isAdminActive,
         activeAdminTab: state.activeAdminTab,
-        isProfileActive: state.isProfileActive,
-        salesReceiptLogs: state.salesReceiptLogs
+        isProfileActive: state.isProfileActive
       })
     }
   ))

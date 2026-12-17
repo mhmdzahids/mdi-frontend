@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
-import { useProduction1Store, calculatePlanMetrics } from '../store/production1Store'
+import { useProduction1Store, calculatePlanMetrics, getFgProductMeta } from '../store/production1Store'
 import { getTodayIndonesian, filterAndSortLots } from '../utils/dateFilter'
 import { canAccess } from '../utils/rbac'
 import {
@@ -69,7 +69,7 @@ export default function ProductionPlanView() {
   const [validationError, setValidationError] = useState('')
 
   // State untuk Cetak QR Kemasan per Batch (Stiker 2-Line)
-  const [selectedPkgType, setSelectedPkgType] = useState('FG_MIKA') // 'FG_MIKA' | 'FG_VAKUM'
+  const [selectedPkgType, setSelectedPkgType] = useState('FG_MIKA') // 'FG_MIKA' | 'FG_VAKUM' | 'FG_VAKUM_150'
   const [pkgBatchQty, setPkgBatchQty] = useState(50)
   const [isGeneratingPkg, setIsGeneratingPkg] = useState(false)
   const [pkgError, setPkgError] = useState('')
@@ -85,6 +85,7 @@ export default function ProductionPlanView() {
   const [showAddBatchModal, setShowAddBatchModal] = useState(false)
   const [addMikaPacks, setAddMikaPacks] = useState('')
   const [addVakumPacks, setAddVakumPacks] = useState('')
+  const [addVakum150Packs, setAddVakum150Packs] = useState('')
   const [addReasonChoice, setAddReasonChoice] = useState('Pesanan mendadak')
   const [customReason, setCustomReason] = useState('')
   const [addIdempKey, setAddIdempKey] = useState('')
@@ -122,8 +123,10 @@ export default function ProductionPlanView() {
     const orderVakum = plan?.orderVakum !== undefined && plan?.orderVakum !== null
       ? plan.orderVakum
       : ((plan?.onlineVakum || 0) + (plan?.offlineVakum || 0))
+    const orderVakum150 = plan?.orderVakum150 ?? ''
     const bumperMika = plan?.bumperMika ?? ''
     const bumperVakum = plan?.bumperVakum ?? ''
+    const bumperVakum150 = plan?.bumperVakum150 ?? ''
 
     let gilingan = ''
     if (plan?.manualGilingan !== undefined && plan?.manualGilingan !== null && plan?.manualGilingan !== '') {
@@ -157,8 +160,10 @@ export default function ProductionPlanView() {
     return {
       orderMika: orderMika ? String(orderMika) : '',
       orderVakum: orderVakum ? String(orderVakum) : '',
+      orderVakum150: orderVakum150 ? String(orderVakum150) : '',
       bumperMika: bumperMika ? String(bumperMika) : '',
       bumperVakum: bumperVakum ? String(bumperVakum) : '',
+      bumperVakum150: bumperVakum150 ? String(bumperVakum150) : '',
       gilingan,
       bumbu,
       kulit,
@@ -171,7 +176,7 @@ export default function ProductionPlanView() {
   }, [])
 
   const [form, setForm] = useState(() => getInitialForm(dailyPlan))
-  const planSyncKey = `${activePlanId}_${planStatus}_${dailyPlan?.planDate || ''}_${dailyPlan?.targetGilingan ?? 0}_${dailyPlan?.orderMika ?? 0}`
+  const planSyncKey = `${activePlanId}_${planStatus}_${dailyPlan?.planDate || ''}_${dailyPlan?.targetGilingan ?? 0}_${dailyPlan?.orderMika ?? 0}_${dailyPlan?.orderVakum ?? 0}_${dailyPlan?.orderVakum150 ?? 0}`
   const [prevPlanSyncKey, setPrevPlanSyncKey] = useState(planSyncKey)
 
   // Sinkronisasi state saat ID rencana atau status berganti (misal ganti hari atau reset/wipe)
@@ -229,8 +234,10 @@ export default function ProductionPlanView() {
         await updatePlanDraft({
           orderMika: form.orderMika,
           orderVakum: form.orderVakum,
+          orderVakum150: form.orderVakum150,
           bumperMika: form.bumperMika,
           bumperVakum: form.bumperVakum,
+          bumperVakum150: form.bumperVakum150,
           manualGilingan: form.gilingan,
           manualBumbuKarung: form.bumbu,
           kulit: form.kulit,
@@ -355,6 +362,7 @@ export default function ProductionPlanView() {
     setValidationError('')
     setAddMikaPacks('')
     setAddVakumPacks('')
+    setAddVakum150Packs('')
     setAddReasonChoice('Pesanan mendadak')
     setCustomReason('')
     setBatchPreviewData(null)
@@ -369,8 +377,9 @@ export default function ProductionPlanView() {
 
     const mika = parseInt(addMikaPacks, 10) || 0
     const vakum = parseInt(addVakumPacks, 10) || 0
+    const vakum150 = parseInt(addVakum150Packs, 10) || 0
 
-    if (mika === 0 && vakum === 0) {
+    if (mika === 0 && vakum === 0 && vakum150 === 0) {
       setBatchPreviewData(null)
       return
     }
@@ -381,7 +390,8 @@ export default function ProductionPlanView() {
         const preview = await previewAdditionalBatch({
           plan_id: activePlanId,
           add_mika_packs: mika,
-          add_vakum_packs: vakum
+          add_vakum_packs: vakum,
+          add_vakum_150_packs: vakum150
         })
         setBatchPreviewData(preview)
       } catch (err) {
@@ -392,7 +402,7 @@ export default function ProductionPlanView() {
     }, 400)
 
     return () => clearTimeout(timer)
-  }, [addMikaPacks, addVakumPacks, showAddBatchModal, activePlanId, previewAdditionalBatch])
+  }, [addMikaPacks, addVakumPacks, addVakum150Packs, showAddBatchModal, activePlanId, previewAdditionalBatch])
 
   // Eksekusi Terbitkan Tambahan Batch Baru
   const handleExecuteAddBatch = async () => {
@@ -415,7 +425,8 @@ export default function ProductionPlanView() {
         confirmed_delta_kulit: batchPreviewData.delta.kulit,
         confirmed_delta_saos: batchPreviewData.delta.saos,
         add_mika_packs: parseInt(addMikaPacks, 10) || 0,
-        add_vakum_packs: parseInt(addVakumPacks, 10) || 0
+        add_vakum_packs: parseInt(addVakumPacks, 10) || 0,
+        add_vakum_150_packs: parseInt(addVakum150Packs, 10) || 0
       })
 
       setAddBatchSuccess(true)
@@ -475,9 +486,10 @@ export default function ProductionPlanView() {
 
   // Eksekusi Cetak Batch QR Kemasan (Stiker 2-Line)
   const handlePrintPackagingBatch = async () => {
-    const isMika = selectedPkgType === 'FG_MIKA'
-    const qty = Number(pkgBatchQty) || 0
-    if (qty <= 0) {
+    if (isGeneratingPkg) return
+    const meta = getFgProductMeta(selectedPkgType)
+    const qty = Math.floor(Number(pkgBatchQty) || 0)
+    if (qty < 1) {
       setPkgError('Jumlah batch cetak harus minimal 1 pack.')
       return
     }
@@ -495,12 +507,12 @@ export default function ProductionPlanView() {
       if (createdLots && createdLots.length > 0) {
         const printList = createdLots.map((l) => ({
           lotCode: l.lot_qr_code,
-          title: isMika ? 'DIMSUM MIKA (50 PCS)' : 'DIMSUM VAKUM (25 PCS)',
-          detail: isMika ? 'Isi 50 Buah · Kulit 9 cm' : 'Isi 25 Buah · Frozen Seal',
-          weight: isMika ? '50 pcs' : '25 pcs'
+          title: meta.title,
+          detail: meta.detail,
+          weight: meta.weight
         }))
-        openBatchPrintModal(printList, isMika ? 'LABEL KEMASAN MIKA' : 'LABEL KEMASAN VAKUM')
-        setPkgSuccessMsg(`${createdLots.length} label kemasan ${isMika ? 'Mika' : 'Vakum'} berhasil diterbitkan.`)
+        openBatchPrintModal(printList, `LABEL KEMASAN ${meta.shortLabel.toUpperCase()}`)
+        setPkgSuccessMsg(`${createdLots.length} label kemasan ${meta.shortLabel} berhasil diterbitkan.`)
         setTimeout(() => setPkgSuccessMsg(''), 4000)
       }
     } catch (err) {
@@ -510,12 +522,17 @@ export default function ProductionPlanView() {
     }
   }
 
-  // Daftar seluruh lot yang sudah diterbitkan hari ini dibagi per kategori
-  const todayDoughLots = filterAndSortLots(doughLots, 'TODAY', 'OPERATOR')
-  const todaySeasoningLots = filterAndSortLots(seasoningLots, 'TODAY', 'OPERATOR')
-  const todayWrapperLots = filterAndSortLots(wrapperLots, 'TODAY', 'OPERATOR')
-  const todaySauceLots = filterAndSortLots(sauceLots, 'TODAY', 'OPERATOR')
-  const todayFgLots = filterAndSortLots(finishedGoodsLots, 'TODAY', 'OPERATOR')
+  // Daftar seluruh lot aktif yang sudah diterbitkan hari ini dibagi per kategori (kecualikan VOID & bahan baku OUT-*)
+  const isPrintableProductionLot = (l) => {
+    const st = String(l?.status || l?.current_status || '').toUpperCase()
+    const code = String(l?.lotCode || l?.lot_qr_code || '').toUpperCase()
+    return st !== 'VOID' && st !== 'CANCELLED' && !l?.isRawMaterial && !code.startsWith('OUT-')
+  }
+  const todayDoughLots = filterAndSortLots(doughLots, 'TODAY', 'OPERATOR').filter(isPrintableProductionLot)
+  const todaySeasoningLots = filterAndSortLots(seasoningLots, 'TODAY', 'OPERATOR').filter(isPrintableProductionLot)
+  const todayWrapperLots = filterAndSortLots(wrapperLots, 'TODAY', 'OPERATOR').filter(isPrintableProductionLot)
+  const todaySauceLots = filterAndSortLots(sauceLots, 'TODAY', 'OPERATOR').filter(isPrintableProductionLot)
+  const todayFgLots = filterAndSortLots(finishedGoodsLots, 'TODAY', 'OPERATOR').filter(isPrintableProductionLot)
 
   // Hitungan progres cetak label kemasan produk jadi
   const printedMikaLots = todayFgLots.filter(
@@ -524,12 +541,25 @@ export default function ProductionPlanView() {
   const printedVakumLots = todayFgLots.filter(
     (f) => (f.type === 'FG_VAKUM' || f.lot_type === 'FG_VAKUM') && f.status !== 'VOID' && f.status !== 'CANCELLED'
   )
+  const printedVakum150Lots = todayFgLots.filter(
+    (f) => (f.type === 'FG_VAKUM_150' || f.lot_type === 'FG_VAKUM_150') && f.status !== 'VOID' && f.status !== 'CANCELLED'
+  )
 
   const targetMikaPacks = (dailyPlan?.orderMika || 0) + (dailyPlan?.bumperMika || 0) || (parseInt(form.mikaTotal, 10) || 0)
   const targetVakumPacks = (dailyPlan?.orderVakum || 0) + (dailyPlan?.bumperVakum || 0) || (parseInt(form.vakumTotal, 10) || 0)
+  const targetVakum150Packs = (dailyPlan?.orderVakum150 || 0) + (dailyPlan?.bumperVakum150 || 0)
 
   const remainingMikaPacks = Math.max(0, targetMikaPacks - printedMikaLots.length)
   const remainingVakumPacks = Math.max(0, targetVakumPacks - printedVakumLots.length)
+  const remainingVakum150Packs = Math.max(0, targetVakum150Packs - printedVakum150Lots.length)
+
+  const selectedPkgMeta = getFgProductMeta(selectedPkgType)
+  const selectedRemainingPacks =
+    selectedPkgType === 'FG_MIKA'
+      ? remainingMikaPacks
+      : selectedPkgType === 'FG_VAKUM_150'
+      ? remainingVakum150Packs
+      : remainingVakumPacks
 
   // Struktur data lot cetak ulang
   const allReprintLots = useMemo(() => {
@@ -578,13 +608,13 @@ export default function ProductionPlanView() {
     })
 
     todayFgLots.forEach((l) => {
-      const isMika = l.type === 'FG_MIKA' || l.lot_type === 'FG_MIKA'
+      const meta = getFgProductMeta(l.type || l.lot_type || l.lotCode || l.lot_qr_code)
       list.push({
         lotCode: l.lotCode || l.lot_qr_code,
         category: 'KEMASAN',
-        title: isMika ? 'Dimsum Mika (50 pcs)' : 'Dimsum Vakum (25 pcs)',
-        detail: isMika ? 'Isi 50 Buah · Kulit 9 cm' : 'Isi 25 Buah · Frozen Seal',
-        weight: isMika ? '50 pcs' : '25 pcs'
+        title: `${meta.name} (${meta.weight})`,
+        detail: meta.detail,
+        weight: meta.weight
       })
     })
 
@@ -851,18 +881,18 @@ export default function ProductionPlanView() {
               <div className="border border-[#EDE8DF] rounded-xl overflow-hidden bg-white shadow-2xs">
                 {/* Header Tabel */}
                 <div className="grid grid-cols-12 bg-[#F5F1EB] text-[11px] font-bold text-[#2C3E50] p-2 border-b border-[#EDE8DF] text-center">
-                  <span className="col-span-6 text-left pl-1">Kategori</span>
-                  <span className="col-span-3">Mika (50 pcs)</span>
-                  <span className="col-span-3">Vakum (25 pcs)</span>
+                  <span className="col-span-3 text-left pl-1">Kategori</span>
+                  <span className="col-span-3">Mika (50)</span>
+                  <span className="col-span-3">Vakum (25)</span>
+                  <span className="col-span-3">Vakum (150)</span>
                 </div>
 
                 {/* Baris 1: Pesanan Pembeli */}
                 <div className="grid grid-cols-12 items-center p-2 border-b border-[#EDE8DF] gap-2 bg-white">
-                  <div className="col-span-6 pl-1">
+                  <div className="col-span-3 pl-1">
                     <span className="text-xs font-bold text-[#2C3E50] block leading-tight">
                       Pesanan Pembeli
                     </span>
-                    <span className="text-[11px] text-[#556575]">Online & Offline</span>
                   </div>
                   <div className="col-span-3">
                     <input
@@ -884,7 +914,7 @@ export default function ProductionPlanView() {
                       type="text"
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      aria-label="Pesanan pembeli, Vakum"
+                      aria-label="Pesanan pembeli, Vakum 25"
                       disabled={isInputDisabled}
                       value={form.orderVakum}
                       placeholder="0"
@@ -894,15 +924,29 @@ export default function ProductionPlanView() {
                       }`}
                     />
                   </div>
+                  <div className="col-span-3">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      aria-label="Pesanan pembeli, Vakum 150"
+                      disabled={isInputDisabled}
+                      value={form.orderVakum150}
+                      placeholder="0"
+                      onChange={(e) => handleChange('orderVakum150', e.target.value)}
+                      className={`w-full h-10 px-2 border rounded-lg text-xs tabular-nums font-bold text-[#2C3E50] text-center focus-visible:outline-none transition shadow-2xs ${
+                        isInputDisabled ? 'bg-[#F5F1EB]/50 border-[#EDE8DF] cursor-not-allowed opacity-80' : 'bg-white border-[#EDE8DF] focus-visible:border-[#3A6B80]'
+                      }`}
+                    />
+                  </div>
                 </div>
 
                 {/* Baris 2: Cadangan Freezer */}
                 <div className="grid grid-cols-12 items-center p-2 border-b border-[#EDE8DF] gap-2 bg-white">
-                  <div className="col-span-6 pl-1">
+                  <div className="col-span-3 pl-1">
                     <span className="text-xs font-bold text-[#2C3E50] block leading-tight">
                       Cadangan Freezer
                     </span>
-                    <span className="text-[11px] text-[#556575]">Stok pengaman gudang</span>
                   </div>
                   <div className="col-span-3">
                     <input
@@ -924,7 +968,7 @@ export default function ProductionPlanView() {
                       type="text"
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      aria-label="Cadangan freezer, Vakum"
+                      aria-label="Cadangan freezer, Vakum 25"
                       disabled={isInputDisabled}
                       value={form.bumperVakum}
                       placeholder="0"
@@ -934,16 +978,34 @@ export default function ProductionPlanView() {
                       }`}
                     />
                   </div>
+                  <div className="col-span-3">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      aria-label="Cadangan freezer, Vakum 150"
+                      disabled={isInputDisabled}
+                      value={form.bumperVakum150}
+                      placeholder="0"
+                      onChange={(e) => handleChange('bumperVakum150', e.target.value)}
+                      className={`w-full h-10 px-2 border rounded-lg text-xs tabular-nums font-bold text-[#2C3E50] text-center focus-visible:outline-none transition shadow-2xs ${
+                        isInputDisabled ? 'bg-[#F5F1EB]/50 border-[#EDE8DF] cursor-not-allowed opacity-80' : 'bg-white border-[#EDE8DF] focus-visible:border-[#3A6B80]'
+                      }`}
+                    />
+                  </div>
                 </div>
 
                 {/* Baris 3: Total Target */}
                 <div className="grid grid-cols-12 items-center p-2 bg-[#F5F1EB] text-center font-bold text-xs text-[#2C3E50]">
-                  <span className="col-span-6 text-left pl-1">Total Target</span>
+                  <span className="col-span-3 text-left pl-1">Total Target</span>
                   <span className="col-span-3 tabular-nums text-[#2C3E50]">
                     {metrics.totalMika} pack
                   </span>
                   <span className="col-span-3 tabular-nums text-[#2C3E50]">
                     {metrics.totalVakum} pack
+                  </span>
+                  <span className="col-span-3 tabular-nums text-[#2C3E50]">
+                    {metrics.totalVakum150} pack
                   </span>
                 </div>
               </div>
@@ -1184,55 +1246,41 @@ export default function ProductionPlanView() {
               </h2>
             </div>
 
-            {/* Progres Kemasan (2 Kolom) */}
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedPkgType('FG_MIKA')
-                  setPkgError('')
-                }}
-                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                  selectedPkgType === 'FG_MIKA'
-                    ? 'bg-[#EEF5F9] border-[#4685ac] ring-1 ring-[#4685ac]'
-                    : 'bg-[#F5F1EB]/60 border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                }`}
-              >
-                <span className="text-[11px] font-bold text-[#556575] block">Dimsum Mika</span>
-                <div className="mt-1">
-                  <span className="text-base font-bold tabular-nums text-[#2C3E50]">
-                    {printedMikaLots.length}
-                    <span className="text-xs font-normal text-[#556575]"> / {targetMikaPacks} pack</span>
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedPkgType('FG_VAKUM')
-                  setPkgError('')
-                }}
-                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                  selectedPkgType === 'FG_VAKUM'
-                    ? 'bg-[#EEF5F9] border-[#4685ac] ring-1 ring-[#4685ac]'
-                    : 'bg-[#F5F1EB]/60 border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                }`}
-              >
-                <span className="text-[11px] font-bold text-[#556575] block">Dimsum Vakum</span>
-                <div className="mt-1">
-                  <span className="text-base font-bold tabular-nums text-[#2C3E50]">
-                    {printedVakumLots.length}
-                    <span className="text-xs font-normal text-[#556575]"> / {targetVakumPacks} pack</span>
-                  </span>
-                </div>
-              </button>
+            {/* Progres Kemasan (3 Kolom) */}
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              {[
+                { type: 'FG_MIKA', label: 'Mika (50)', printed: printedMikaLots.length, target: targetMikaPacks },
+                { type: 'FG_VAKUM', label: 'Vakum (25)', printed: printedVakumLots.length, target: targetVakumPacks },
+                { type: 'FG_VAKUM_150', label: 'Vakum (150)', printed: printedVakum150Lots.length, target: targetVakum150Packs }
+              ].map((opt) => (
+                <button
+                  key={opt.type}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPkgType(opt.type)
+                    setPkgError('')
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                    selectedPkgType === opt.type
+                      ? 'bg-[#EEF5F9] border-[#4685ac] ring-1 ring-[#4685ac]'
+                      : 'bg-[#F5F1EB]/60 border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                  }`}
+                >
+                  <span className="text-[11px] font-bold text-[#556575] block truncate">{opt.label}</span>
+                  <div className="mt-1">
+                    <span className="text-sm sm:text-base font-bold tabular-nums text-[#2C3E50]">
+                      {opt.printed}
+                      <span className="text-[11px] font-normal text-[#556575]"> / {opt.target}</span>
+                    </span>
+                  </div>
+                </button>
+              ))}
             </div>
 
             {/* Kontrol Jumlah Batch Cetak */}
             <div className="space-y-2 p-3 bg-[#F5F1EB]/60 rounded-xl border border-[#EDE8DF]">
               <span className="text-[11px] font-bold text-[#556575] block">
-                Jumlah cetak batch ({selectedPkgType === 'FG_MIKA' ? 'Mika' : 'Vakum'})
+                Jumlah cetak batch ({selectedPkgMeta.shortLabel})
               </span>
 
               <div className="grid grid-cols-3 gap-2">
@@ -1253,13 +1301,12 @@ export default function ProductionPlanView() {
                 <button
                   type="button"
                   onClick={() => {
-                    const rem = selectedPkgType === 'FG_MIKA' ? remainingMikaPacks : remainingVakumPacks
-                    if (rem > 0) setPkgBatchQty(rem)
+                    if (selectedRemainingPacks > 0) setPkgBatchQty(selectedRemainingPacks)
                   }}
-                  disabled={(selectedPkgType === 'FG_MIKA' ? remainingMikaPacks : remainingVakumPacks) <= 0}
+                  disabled={selectedRemainingPacks <= 0}
                   className="min-h-[44px] text-xs font-bold rounded-xl bg-white text-[#2C3E50] border border-[#EDE8DF] hover:bg-[#EDE8DF] disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer truncate px-1"
                 >
-                  Sisa ({selectedPkgType === 'FG_MIKA' ? remainingMikaPacks : remainingVakumPacks})
+                  Sisa ({selectedRemainingPacks})
                 </button>
               </div>
 
@@ -1321,7 +1368,7 @@ export default function ProductionPlanView() {
                 <span>
                   {isGeneratingPkg
                     ? 'Menerbitkan...'
-                    : `Cetak ${pkgBatchQty} Label ${selectedPkgType === 'FG_MIKA' ? 'Mika' : 'Vakum'}`}
+                    : `Cetak ${pkgBatchQty} Label ${selectedPkgMeta.shortLabel}`}
                 </span>
               </button>
             ) : (
@@ -1726,7 +1773,7 @@ export default function ProductionPlanView() {
                 <label className="text-xs font-bold text-[#2C3E50] block">
                   Jumlah Tambahan (Pack)
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <div>
                     <span className="text-[11px] text-[#556575] block mb-1">Mika (+pack)</span>
                     <input
@@ -1741,15 +1788,28 @@ export default function ProductionPlanView() {
                     />
                   </div>
                   <div>
-                    <span className="text-[11px] text-[#556575] block mb-1">Vakum (+pack)</span>
+                    <span className="text-[11px] text-[#556575] block mb-1">Vakum 25 (+pack)</span>
                     <input
                       type="text"
                       inputMode="numeric"
                       pattern="[0-9]*"
-                      aria-label="Tambahan Vakum"
+                      aria-label="Tambahan Vakum 25"
                       value={addVakumPacks}
                       placeholder="0"
                       onChange={(e) => setAddVakumPacks(e.target.value.replace(/[^0-9]/g, ''))}
+                      className="w-full h-11 px-3 bg-white border border-[#EDE8DF] rounded-xl text-xs font-bold text-[#2C3E50] text-center focus-visible:outline-none focus-visible:border-[#3A6B80] shadow-2xs"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[11px] text-[#556575] block mb-1">Vakum 150 (+pack)</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      aria-label="Tambahan Vakum 150"
+                      value={addVakum150Packs}
+                      placeholder="0"
+                      onChange={(e) => setAddVakum150Packs(e.target.value.replace(/[^0-9]/g, ''))}
                       className="w-full h-11 px-3 bg-white border border-[#EDE8DF] rounded-xl text-xs font-bold text-[#2C3E50] text-center focus-visible:outline-none focus-visible:border-[#3A6B80] shadow-2xs"
                     />
                   </div>

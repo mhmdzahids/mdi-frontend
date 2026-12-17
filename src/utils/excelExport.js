@@ -667,7 +667,7 @@ export function exportPpicRecapExcel({ dateStr, recapData, operatorName }) {
       satuan: 'PCS',
       status: `${divisions.CETAK?.reject_count || 0} Reject${divisions.CETAK?.reject_notes ? ` (${divisions.CETAK.reject_notes})` : ''}`,
       catatan: `Adonan: ${divisions.CETAK?.adonan_received_count || 0} lot (${divisions.CETAK?.adonan_received_qty || 0} kg), Kulit: ${divisions.CETAK?.kulit_received_count || 0} lot (${divisions.CETAK?.kulit_received_qty || 0} bal). ${divisions.CETAK?.operational_notes || ''}`.trim(),
-      materials: []
+      materials: getDivisionMaterials('CETAK')
     },
     {
       id: 'PACKING',
@@ -680,7 +680,7 @@ export function exportPpicRecapExcel({ dateStr, recapData, operatorName }) {
       satuan: 'PACK',
       status: `${divisions.PACKING?.reject_count || 0} Reject${divisions.PACKING?.reject_notes ? ` (${divisions.PACKING.reject_notes})` : ''}`,
       catatan: `Target: ${divisions.PACKING?.target_pack || 0} pk, Scan: ${divisions.PACKING?.scan_pack || 0} pk, Audit Sales: ${divisions.PACKING?.sales_pack || 0} pk. ${divisions.PACKING?.operational_notes || ''}`.trim(),
-      materials: []
+      materials: getDivisionMaterials('PACKING')
     }
   ]
 
@@ -841,10 +841,10 @@ export function exportSupplierInboundExcel({ dateStr, inboundList, operatorName 
 export function exportStationLotsExcel({ stationName, divisionCode, dateStr, lots, operatorName }) {
   const rows = (lots || []).map((lot, idx) => ({
     no: idx + 1,
-    kode_lot: lot.lot_qr_code,
-    tipe: lot.lot_type || divisionCode,
-    status: lot.current_status || '-',
-    stasiun: lot.current_station || '-',
+    kode_lot: lot.lot_qr_code || lot.lotCode || '-',
+    tipe: lot.lot_type || lot.type || divisionCode,
+    status: lot.current_status || lot.status || '-',
+    stasiun: lot.current_station || lot.stationId || '-',
     kuantitas: Number(lot.quantity) || 0,
     satuan: lot.unit || '-'
   }))
@@ -1530,4 +1530,86 @@ export function exportPpicCustomExcel({
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
   return { fileName, blob, xml }
+}
+
+/**
+ * Ekspor Laporan Penjualan & Permintaan PPIC (Read-Only) ke Excel XML.
+ * Kolom Nominal & Metode Bayar otomatis disembunyikan jika !report.can_view_revenue.
+ */
+export function exportPpicSalesExcel({ report, operatorName = 'PPIC' }) {
+  if (!report) return
+  const canViewRevenue = Boolean(report.can_view_revenue)
+  const orders = Array.isArray(report.orders) ? report.orders : []
+  const periodLabel = report.start_date === report.end_date
+    ? report.start_date
+    : `${report.start_date} s/d ${report.end_date}`
+
+  const columns = [
+    { header: 'Waktu', key: 'time', width: 110, align: 'center' },
+    { header: 'No. Order', key: 'order_no', width: 135, align: 'left' },
+    { header: 'Channel', key: 'channel', width: 100, align: 'center' },
+    { header: 'Rincian Produk', key: 'items_text', width: 220, align: 'left', wrap: true },
+    { header: 'Qty (Pack)', key: 'qty', width: 85, align: 'right', format: 'number' },
+    { header: 'Kasir / Sumber', key: 'cashier', width: 120, align: 'left' },
+    { header: 'Status', key: 'status', width: 95, align: 'center' }
+  ]
+
+  if (canViewRevenue) {
+    columns.push(
+      { header: 'Metode Bayar', key: 'payment_method', width: 105, align: 'center' },
+      { header: 'Nominal (Rp)', key: 'total_amount', width: 125, align: 'right', format: 'currency' }
+    )
+  }
+
+  let totalPacks = 0
+  let totalRevenue = 0
+  const data = orders.map((o) => {
+    const qty = Number(o.total_items || o.total_scanned || 0)
+    const amt = Number(o.total_amount || 0)
+    totalPacks += qty
+    totalRevenue += amt
+    const rawTs = o.completed_at || o.created_at || ''
+    const formattedTs = rawTs ? rawTs.slice(0, 16).replace('T', ' ') : '-'
+    const itemsText = Array.isArray(o.items) && o.items.length > 0
+      ? o.items.map((it) => `${it.product_name || it.product_id} (${it.qty_ordered}x)`).join('\n')
+      : `${qty} pack`
+
+    const row = {
+      time: formattedTs,
+      order_no: o.order_no || o.id,
+      channel: o.channel || 'OFFLINE',
+      items_text: itemsText,
+      qty,
+      cashier: o.cashier_name || '-',
+      status: o.status || 'COMPLETED'
+    }
+    if (canViewRevenue) {
+      row.payment_method = o.payment_method || '-'
+      row.total_amount = amt
+    }
+    return row
+  })
+
+  const totals = {
+    label: `TOTAL (${orders.length} transaksi)`,
+    mergeLabel: true,
+    values: {
+      qty: totalPacks,
+      ...(canViewRevenue ? { total_amount: totalRevenue } : {})
+    }
+  }
+
+  const safePeriod = (periodLabel || 'laporan').replace(/[^0-9A-Za-z_-]+/g, '_')
+  return downloadExcelXml({
+    fileName: `Laporan_Penjualan_PPIC_${safePeriod}.xls`,
+    sheetName: 'Penjualan PPIC',
+    title: 'LAPORAN PENJUALAN & PERMINTAAN (PPIC)',
+    subtitles: [
+      `Periode: ${periodLabel} (WIB)`,
+      `Dicetak oleh: ${operatorName} | Total Pack: ${totalPacks} pack`
+    ],
+    columns,
+    data,
+    totals
+  })
 }

@@ -6,9 +6,10 @@ import { Button } from './ui/Button'
 import { Input } from './ui/Input'
 import { exportPpicRecapExcel } from '../utils/excelExport'
 import { SummaryCardSkeleton, DivisionCardSkeleton } from './ui/Skeleton'
-import { SquarePen, Lock, ChevronRight, RefreshCw, Info, FileSpreadsheet } from 'lucide-react'
+import { SquarePen, Lock, ChevronRight, RefreshCw, Info, FileSpreadsheet, Filter, Check } from 'lucide-react'
 import { canAccess } from '../utils/rbac'
 import { apiGet } from '../utils/api'
+import { getTodayWibStr, getYesterdayWibStr } from '../utils/dateFilter'
 
 const SEGMENTS = [
   { id: 'produksi', label: 'Produksi' },
@@ -21,15 +22,33 @@ const DIVISION_CONFIG = [
   { id: 'BUMBU', name: 'Bumbu Sparta', defaultUnit: 'Karung', unitLabel: 'karung', station: 'SEASONING', stage: 'PROD_1', perm: 'seasoning:view' },
   { id: 'KULIT', name: 'Kulit Pangsit', defaultUnit: 'BAL', unitLabel: 'bal', station: 'WRAPPER', stage: 'PROD_1', perm: 'wrapper:view' },
   { id: 'SAOS', name: 'Saos Dimsum', defaultUnit: 'BAL', unitLabel: 'bal', station: 'SAUCE', stage: 'PROD_1', perm: 'sauce:view' },
-  { id: 'CETAK', name: 'Meja Cetak', defaultUnit: 'PCS', unitLabel: 'pcs', prod2Tab: 'ASSEMBLY', stage: 'PROD_2', perm: 'prod2_assembly:view' },
+  { id: 'CETAK', name: 'Meja Cetak', defaultUnit: 'PCS', unitLabel: 'pcs', prod2Tab: 'INBOUND', stage: 'PROD_2', perm: 'prod2_assembly:view' },
   { id: 'PACKING', name: 'Meja Packing', defaultUnit: 'PACK', unitLabel: 'pack', prod2Tab: 'FREEZER', stage: 'PROD_2', perm: 'prod2_packing:view' }
 ]
 
-const getTodayStr = () => new Date().toISOString().slice(0, 10)
-const getYesterdayStr = () => {
-  const d = new Date()
-  d.setDate(d.getDate() - 1)
-  return d.toISOString().slice(0, 10)
+const getTodayStr = () => getTodayWibStr()
+const getYesterdayStr = () => getYesterdayWibStr()
+
+function parseIsoDateLocal(isoDateStr) {
+  if (!isoDateStr || isoDateStr.length < 10) return null
+  const parts = isoDateStr.slice(0, 10).split('-')
+  if (parts.length !== 3) return null
+  const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+  return isNaN(dt.getTime()) ? null : dt
+}
+
+function formatCompactDateRange(startIso, endIso) {
+  const startDt = parseIsoDateLocal(startIso)
+  const endDt = parseIsoDateLocal(endIso)
+  if (!startDt || !endDt) return `${startIso} - ${endIso}`
+  const fmtFull = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+  if (startIso === endIso) return fmtFull.format(startDt)
+  if (startDt.getFullYear() === endDt.getFullYear() && startDt.getMonth() === endDt.getMonth()) {
+    const fmtMonthYear = new Intl.DateTimeFormat('id-ID', { month: 'short', year: 'numeric' })
+    return `${startDt.getDate()} - ${endDt.getDate()} ${fmtMonthYear.format(endDt)}`
+  }
+  const fmtShort = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' })
+  return `${fmtShort.format(startDt)} - ${fmtFull.format(endDt)}`
 }
 
 export default function PpicDailySummaryView() {
@@ -37,6 +56,8 @@ export default function PpicDailySummaryView() {
   const [selectedDate, setSelectedDate] = useState(getTodayStr())
   const [rangeStartDate, setRangeStartDate] = useState(getTodayStr())
   const [rangeEndDate, setRangeEndDate] = useState(getTodayStr())
+  const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false)
+  const filterMenuRef = useRef(null)
 
   const [selectedDivForEdit, setSelectedDivForEdit] = useState(null)
   const [rejectCountInput, setRejectCountInput] = useState('')
@@ -114,6 +135,26 @@ export default function PpicDailySummaryView() {
     fetchInventory()
   }, [fetchDailyRecap, todayStr, fetchInventory])
 
+  useEffect(() => {
+    if (!isFilterMenuOpen) return undefined
+    const handleOutside = (e) => {
+      if (filterMenuRef.current && !filterMenuRef.current.contains(e.target)) {
+        setIsFilterMenuOpen(false)
+      }
+    }
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsFilterMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('touchstart', handleOutside)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('touchstart', handleOutside)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [isFilterMenuOpen])
+
   const applyPreset = (preset) => {
     setFilterPreset(preset)
     if (preset === 'today') {
@@ -131,9 +172,8 @@ export default function PpicDailySummaryView() {
     }
   }
 
-  // Buka Sheet / Modal Void Sisa QR
+  // Buka Sheet / Modal Void Sisa QR (diizinkan baik untuk hari ini maupun rekonsiliasi sisa hari lalu)
   const openVoidModal = (divConfig, divData) => {
-    if (isHistorical) return
     setSelectedDivForVoid({ config: divConfig, data: divData })
     const pending = divData.pending_lots || []
     setSelectedVoidLots(new Set(pending.map((p) => p.lot_qr_code)))
@@ -418,106 +458,6 @@ export default function PpicDailySummaryView() {
         </div>
       )}
 
-      {/* Toolbar Filter Tanggal & Periode */}
-      <div className="bg-white border border-[#EDE8DF] rounded-2xl p-3 sm:p-4 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-stretch gap-1 p-1 bg-[#F5F1EB] rounded-xl w-full sm:w-auto overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => applyPreset('today')}
-              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'today'
-                ? 'bg-white text-[#2C3E50] shadow-2xs'
-                : 'text-[#556575] hover:text-[#2C3E50]'
-                }`}
-            >
-              Hari ini
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('yesterday')}
-              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'yesterday'
-                ? 'bg-white text-[#2C3E50] shadow-2xs'
-                : 'text-[#556575] hover:text-[#2C3E50]'
-                }`}
-            >
-              Kemarin
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('single')}
-              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'single'
-                ? 'bg-white text-[#2C3E50] shadow-2xs'
-                : 'text-[#556575] hover:text-[#2C3E50]'
-                }`}
-            >
-              Pilih tanggal
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('range')}
-              className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center text-center leading-tight ${filterPreset === 'range'
-                ? 'bg-white text-[#2C3E50] shadow-2xs'
-                : 'text-[#556575] hover:text-[#2C3E50]'
-                }`}
-            >
-              Rentang tanggal
-            </button>
-          </div>
-          {dailyRecapData?.date && (
-            <span className="text-xs text-[#556575] tabular-nums px-1">
-              Periode: {dailyRecapData.date}
-            </span>
-          )}
-        </div>
-
-        {/* Input Tanggal Tunggal */}
-        {filterPreset === 'single' && (
-          <div className="flex items-center gap-2 pt-2 border-t border-bg-cream-dark">
-            <span className="text-xs font-bold text-text-secondary">Tanggal:</span>
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => {
-                const val = e.target.value
-                setSelectedDate(val)
-                if (val) fetchDailyRecap(val)
-              }}
-              className="px-3 py-1.5 rounded-xl border border-bg-cream-dark text-xs font-semibold text-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-dark"
-            />
-          </div>
-        )}
-
-        {/* Input Rentang Tanggal (Satu Baris Simetris) */}
-        {filterPreset === 'range' && (
-          <div className="flex items-center gap-1 sm:gap-1.5 pt-2 border-t border-bg-cream-dark w-full overflow-x-auto no-scrollbar">
-            <span className="text-[11px] sm:text-xs font-bold text-text-secondary shrink-0">Dari:</span>
-            <input
-              type="date"
-              value={rangeStartDate}
-              onChange={(e) => setRangeStartDate(e.target.value)}
-              className="flex-1 min-w-0 max-w-[130px] px-1 sm:px-2 py-1.5 rounded-xl border border-bg-cream-dark text-[11px] sm:text-xs font-semibold text-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-dark"
-            />
-            <span className="text-[11px] sm:text-xs font-bold text-text-secondary shrink-0">Sampai:</span>
-            <input
-              type="date"
-              value={rangeEndDate}
-              onChange={(e) => setRangeEndDate(e.target.value)}
-              className="flex-1 min-w-0 max-w-[130px] px-1 sm:px-2 py-1.5 rounded-xl border border-bg-cream-dark text-[11px] sm:text-xs font-semibold text-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-dark"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                if (rangeStartDate && rangeEndDate) {
-                  fetchDailyRecap(rangeStartDate, rangeEndDate)
-                }
-              }}
-              className="h-8 px-2 sm:px-3 bg-brand-blue-dark hover:opacity-90 text-white text-[11px] sm:text-xs font-bold rounded-xl transition-colors cursor-pointer shrink-0"
-            >
-              Terapkan
-            </button>
-          </div>
-        )}
-      </div>
 
       {/* Skeletons saat data pertama kali dimuat */}
       {loadingRecap && !dailyRecapData ? (
@@ -536,63 +476,279 @@ export default function PpicDailySummaryView() {
         </div>
       ) : (
         <>
-          {/* Ringkasan Ringkas: Varied KPI Strip (Hero Realisasi + 3 Metrik Sekunder) */}
-          <div className="grid grid-cols-2 lg:grid-cols-12 gap-3 items-stretch">
-            <div className="col-span-2 lg:col-span-5 p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+          {/* Ringkasan Ringkas: 2x2 di Mobile, 4 Kolom Seimbang di Desktop */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[#556575]">Barcode lot terbit</span>
-                <span className="text-xs font-medium text-[#3A6B80] tabular-nums">
+                <span className="hidden sm:inline text-xs font-medium text-[#3A6B80] tabular-nums">
                   {dailyRecapData?.target_gilingan ? `Target ${dailyRecapData.target_gilingan} gil` : 'Semua divisi'}
                 </span>
               </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl sm:text-3xl font-semibold tabular-nums text-[#3A6B80] leading-none">
-                  {totalLots}
-                </span>
-                <span className="text-xs text-[#556575]">total lot terbit hari ini</span>
+              <div className="mt-2 text-xl sm:text-2xl font-semibold tabular-nums text-[#3A6B80] leading-none">
+                {totalLots}
               </div>
+              <div className="text-xs text-[#556575] mt-0.5">Total lot terbit</div>
             </div>
 
-            <div className="col-span-2 lg:col-span-7 grid grid-cols-3 gap-3">
-              <div className="p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
-                <div className="text-xs font-medium text-[#556575]">
-                  Target gilingan
-                </div>
-                <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#2C3E50] mt-2">
-                  {dailyRecapData?.target_gilingan || 0}
-                </div>
-                <div className="text-xs text-[#556575] mt-0.5">Target shift</div>
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+              <div className="text-xs font-medium text-[#556575]">
+                Target gilingan
               </div>
+              <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#2C3E50] mt-2">
+                {dailyRecapData?.target_gilingan || 0}
+              </div>
+              <div className="text-xs text-[#556575] mt-0.5">Target shift</div>
+            </div>
 
-              <div className="p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
-                <div className="text-xs font-medium text-[#556575]">
-                  Total reject
-                </div>
-                <div className={`text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${totalReject > 0 ? 'text-[#D32F2F]' : 'text-[#2C3E50]'}`}>
-                  {totalReject}
-                </div>
-                <div className="text-xs text-[#556575] mt-0.5">Semua stasiun</div>
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+              <div className="text-xs font-medium text-[#556575]">
+                Total reject
               </div>
+              <div className={`text-xl sm:text-2xl font-semibold tabular-nums mt-2 ${totalReject > 0 ? 'text-[#D32F2F]' : 'text-[#2C3E50]'}`}>
+                {totalReject}
+              </div>
+              <div className="text-xs text-[#556575] mt-0.5">Semua stasiun</div>
+            </div>
 
-              <div className="p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
-                <div className="text-xs font-medium text-[#556575]">
-                  Barang masuk
-                </div>
-                <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#3A6B80] mt-2">
-                  {dailyRecapData?.supplier_inbound?.length || 0}
-                </div>
-                <div className="text-xs text-[#556575] mt-0.5">Inbound supplier</div>
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#EDE8DF] shadow-2xs flex flex-col justify-between">
+              <div className="text-xs font-medium text-[#556575]">
+                Barang masuk
               </div>
+              <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#3A6B80] mt-2">
+                {dailyRecapData?.supplier_inbound?.length || 0}
+              </div>
+              <div className="text-xs text-[#556575] mt-0.5">Inbound supplier</div>
             </div>
           </div>
 
-          {/* Baris Chip Switch Tampilan & Tombol Unduh Excel (Satu Baris Simetris & Sampingan) */}
-          <div ref={switchRowRef} className="flex items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5 w-full">
-            {/* Baris Chip Navigasi (Persis seperti Barang Masuk pada gambar referensi) */}
+          {/* Strip Ringkas Kontrol Anomali & Yield PPIC (Tampil hanya jika ada metrik relevan) */}
+          {(() => {
+            const anom = dailyRecapData?.anomalies || {}
+            const yld = dailyRecapData?.yield_summary || {}
+            const hasAnomalies =
+              (anom.stale_unused_qr_count || 0) > 0 ||
+              (anom.rejected_scans_count || 0) > 0 ||
+              (anom.reprint_count || 0) > 0 ||
+              (anom.pending_returns_count || 0) > 0
+            const hasYield = (yld.daging_outbound_kg || 0) > 0 || (yld.fg_packed_pcs || 0) > 0 || (yld.adonan_completed || 0) > 0
+            if (!hasAnomalies && !hasYield) return null
+            return (
+              <div className="rounded-2xl bg-white border border-[#EDE8DF] px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasYield && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF8F4] border border-[#EDE8DF] text-[#2C3E50] tabular-nums">
+                      <span className="text-[#556575]">Yield:</span>
+                      <strong>{yld.daging_outbound_kg || 0} kg</strong> daging
+                      <span>·</span>
+                      <strong>{yld.fg_packed_pcs || 0} pcs</strong> kemas
+                      {(yld.expected_fg_pcs_from_adonan || 0) > 0 && (
+                        <span className={yld.yield_variance_pcs < 0 ? 'text-[#D32F2F] font-semibold' : 'text-[#216347] font-semibold'}>
+                          ({yld.yield_variance_pcs >= 0 ? `+${yld.yield_variance_pcs}` : yld.yield_variance_pcs} pcs)
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {(anom.rejected_scans_count || 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold tabular-nums">
+                      {anom.rejected_scans_count} scan ditolak
+                    </span>
+                  )}
+                  {(anom.reprint_count || 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF4E6] border border-[#F3E5C1] text-[#8F6A16] font-semibold tabular-nums">
+                      {anom.reprint_count} cetak ulang QR
+                    </span>
+                  )}
+                  {(anom.stale_unused_qr_count || 0) > 0 && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF4E6] border border-[#F3E5C1] text-[#8F6A16] font-semibold tabular-nums">
+                      {anom.stale_unused_qr_count} QR sisa kemarin belum dipakai
+                    </span>
+                  )}
+                  {(anom.pending_returns_count || 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EEF5F9] border border-[#D1E4EF] text-[#3A6B80] font-semibold tabular-nums">
+                      {anom.pending_returns_count} retur menunggu
+                    </span>
+                  )}
+                </div>
+                {(anom.stale_unused_qr_count || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const codes = (anom.stale_lots || []).map((s) => s.lot_qr_code)
+                      if (codes.length === 0) return
+                      const ok = await voidLots(codes, 'Sisa QR hari sebelumnya kedaluwarsa')
+                      if (ok) {
+                        setFeedback({ type: 'success', message: `${codes.length} sisa QR hari lalu berhasil di-VOID.` })
+                        loadRecap()
+                      }
+                    }}
+                    className="h-7 px-2.5 rounded-lg bg-[#8F6A16] hover:bg-[#7A5912] text-white text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Batalkan {anom.stale_unused_qr_count} QR sisa kemarin
+                  </button>
+                )}
+              </div>
+            )
+          })()}
+
+          {/* Baris Tanggal/Periode, Filter Waktu & Tombol Unduh Excel */}
+          <div className="relative flex items-center justify-between gap-2 w-full">
+            <div className="min-w-0 flex items-center">
+              {(() => {
+                const periodText =
+                  filterPreset === 'range'
+                    ? formatCompactDateRange(rangeStartDate, rangeEndDate)
+                    : formatCompactDateRange(selectedDate, selectedDate)
+                return (
+                  <span className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white border border-[#EDE8DF] text-[11px] sm:text-xs font-medium text-[#2C3E50] tabular-nums inline-flex items-center shadow-2xs whitespace-nowrap">
+                    <span className={filterPreset === 'range' ? 'hidden sm:inline' : 'inline'}>
+                      {filterPreset === 'today' ? 'Tanggal:' : 'Periode:'}&nbsp;
+                    </span>
+                    {periodText}
+                  </span>
+                )
+              })()}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Tombol Filter Waktu (Ikon Corong Biru) */}
+              <div className="sm:relative" ref={filterMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsFilterMenuOpen((prev) => !prev)}
+                  aria-label="Filter waktu rekap"
+                  aria-haspopup="menu"
+                  aria-expanded={isFilterMenuOpen}
+                  title="Filter waktu"
+                  className="w-9 h-9 rounded-xl bg-[#3A6B80] hover:bg-[#2D5566] active:bg-[#234351] border border-[#3A6B80] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors shadow-xs relative"
+                >
+                  <Filter className="w-4 h-4" aria-hidden="true" />
+                  {filterPreset !== 'today' && (
+                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-white" />
+                  )}
+                </button>
+
+                {isFilterMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Filter waktu rekap"
+                    className="absolute right-0 top-full mt-1.5 z-30 w-full max-w-[296px] sm:w-[296px] bg-white border border-[#EDE8DF] rounded-2xl shadow-lg p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#556575]">
+                        Waktu
+                      </span>
+                      <span className="text-[11px] text-[#556575] tabular-nums">
+                        {filterPreset === 'range'
+                          ? formatCompactDateRange(rangeStartDate, rangeEndDate)
+                          : formatCompactDateRange(selectedDate, selectedDate)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        { key: 'today', label: 'Hari ini' },
+                        { key: 'yesterday', label: 'Kemarin' },
+                        { key: 'single', label: 'Pilih tanggal' },
+                        { key: 'range', label: 'Rentang tanggal' }
+                      ].map((opt) => {
+                        const selected = filterPreset === opt.key
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            onClick={() => applyPreset(opt.key)}
+                            className={`px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-1.5 border cursor-pointer transition-colors ${
+                              selected
+                                ? 'bg-[#EEF5F9] text-[#2C3E50] border-[#6A9DB3]/50 font-semibold'
+                                : 'bg-[#FAF8F4] text-[#2C3E50] border-transparent hover:border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                            }`}
+                          >
+                            <span className="truncate">{opt.label}</span>
+                            {selected && <Check className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    {filterPreset === 'single' && (
+                      <div className="mt-2.5 pt-2.5 border-t border-[#EDE8DF] flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#556575]">Tanggal</span>
+                        <input
+                          type="date"
+                          value={selectedDate}
+                          onChange={(e) => {
+                            const val = e.target.value
+                            setSelectedDate(val)
+                            if (val) fetchDailyRecap(val)
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl border border-bg-cream-dark text-xs font-semibold text-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-dark"
+                        />
+                      </div>
+                    )}
+
+                    {filterPreset === 'range' && (
+                      <div className="mt-2.5 pt-2.5 border-t border-[#EDE8DF] space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="flex flex-col gap-1">
+                            <span className="text-[11px] font-semibold text-[#556575]">Dari</span>
+                            <input
+                              type="date"
+                              value={rangeStartDate}
+                              onChange={(e) => setRangeStartDate(e.target.value)}
+                              className="w-full px-2 py-1.5 rounded-xl border border-bg-cream-dark text-[11px] font-semibold text-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-dark"
+                            />
+                          </label>
+                          <label className="flex flex-col gap-1">
+                            <span className="text-[11px] font-semibold text-[#556575]">Sampai</span>
+                            <input
+                              type="date"
+                              value={rangeEndDate}
+                              onChange={(e) => setRangeEndDate(e.target.value)}
+                              className="w-full px-2 py-1.5 rounded-xl border border-bg-cream-dark text-[11px] font-semibold text-text-primary bg-white focus:outline-none focus:ring-2 focus:ring-brand-blue-dark"
+                            />
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (rangeStartDate && rangeEndDate) {
+                              fetchDailyRecap(rangeStartDate, rangeEndDate)
+                              setIsFilterMenuOpen(false)
+                            }
+                          }}
+                          className="w-full h-8 bg-[#3A6B80] hover:bg-[#2D5566] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                        >
+                          Terapkan
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Tombol Unduh Excel */}
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                aria-label="Unduh Excel"
+                title="Unduh Excel"
+                className="h-9 px-3 sm:px-3.5 bg-[#2F7D5B] hover:bg-[#256348] active:bg-[#1E523B] border border-[#2F7D5B] text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F7D5B] shadow-xs"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>Unduh Excel</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Pilihan Tampilan: Underline Ala Shopee di Mobile, Pill Chips di PC */}
+          <div ref={switchRowRef} className="w-full">
             <div
               role="tablist"
               aria-label="Pilihan Tampilan Rekap PPIC"
-              className="flex items-center gap-1 sm:gap-1.5 shrink-0"
+              className="grid grid-cols-3 sm:flex sm:items-center sm:gap-1.5 bg-white sm:bg-transparent rounded-2xl sm:rounded-none border sm:border-0 border-[#EDE8DF] overflow-hidden sm:overflow-visible w-full"
             >
               {SEGMENTS.map((seg, idx) => {
                 const isActive = activeSegment === seg.id
@@ -606,29 +762,20 @@ export default function PpicDailySummaryView() {
                     tabIndex={isActive ? 0 : -1}
                     onClick={() => handleSelectSegment(seg.id)}
                     onKeyDown={(e) => handleSegmentKeyDown(e, idx)}
-                    className={`h-9 px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold shrink-0 cursor-pointer transition active:scale-95 border flex items-center justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue-dark ${
+                    className={`relative py-2.5 sm:py-0 sm:h-8 sm:px-3.5 sm:rounded-full sm:border text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue-dark ${
                       isActive
-                        ? 'bg-chip-active-bg text-chip-active-fg border-chip-active-border shadow-xs'
-                        : 'bg-white text-text-secondary border-bg-cream-dark hover:bg-bg-cream hover:text-text-primary'
+                        ? 'text-[#3A6B80] sm:bg-[#3A6B80] sm:text-white sm:border-[#3A6B80] sm:shadow-2xs'
+                        : 'text-[#556575] hover:text-[#2C3E50] sm:bg-white sm:text-[#556575] sm:border-[#EDE8DF] sm:hover:bg-[#FAF8F4] sm:hover:text-[#2C3E50]'
                     }`}
                   >
                     <span>{seg.label}</span>
+                    {isActive && (
+                      <span className="sm:hidden absolute bottom-0 left-4 right-4 h-1 rounded-full bg-[#3A6B80]" />
+                    )}
                   </button>
                 )
               })}
             </div>
-
-            {/* Tombol Unduh Excel Simetris di Samping Tombol Stok */}
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              aria-label="Unduh Excel"
-              title="Unduh Excel"
-              className="h-9 px-3 sm:px-3.5 bg-[#2F7D5B] hover:bg-[#256348] active:bg-[#1E523B] border border-[#2F7D5B] text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2F7D5B] shadow-xs"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>Unduh Excel</span>
-            </button>
           </div>
 
           {activeSegment === 'bahan' && (
@@ -652,8 +799,8 @@ export default function PpicDailySummaryView() {
                         <tr className="border-b border-[#EDE8DF] bg-[#FAF8F4] text-[#556575] font-medium">
                           <th className="py-3 px-4">Divisi</th>
                           <th className="py-3 px-4 text-right">Target / Diterima</th>
-                          <th className="py-3 px-4 text-right">Realisasi / Audit</th>
-                          <th className="py-3 px-4 text-right">Sisa QR / Selisih</th>
+                          <th className="py-3 px-4 text-right">Realisasi</th>
+                          <th className="py-3 px-4 text-right">Sisa QR / Gudang</th>
                           <th className="py-3 px-4 text-right">Batal / Reject</th>
                           <th className="py-3 px-4">Catatan</th>
                           <th className="py-3 px-4 text-right">Aksi</th>
@@ -674,28 +821,58 @@ export default function PpicDailySummaryView() {
                           }
 
                           const colTarget = divConfig.id === 'CETAK'
-                            ? `${divData.adonan_received_count || 0} gil adonan`
+                            ? `${divData.adonan_received_count || 0} gilingan adonan`
                             : divConfig.id === 'PACKING'
                             ? `${divData.target_pack || 0} pack`
                             : `${divData.total_lots || 0} ${divConfig.unitLabel || 'lot'}`
 
+                          const selisihGudang = Number(divData.selisih_sales || 0)
+
                           const colDone = divConfig.id === 'CETAK'
                             ? `${divData.kulit_received_count || 0} bal kulit`
                             : divConfig.id === 'PACKING'
-                            ? `${divData.scan_pack || 0} scan · ${divData.sales_pack || 0} audit`
+                            ? (
+                              <div className="flex flex-col items-end leading-snug">
+                                <span>
+                                  {divData.scan_pack || 0} pack dikemas · {divData.sales_pack || 0} masuk gudang
+                                </span>
+                                <span className="text-[11px] font-normal text-[#556575] mt-0.5">
+                                  Mika {divData.scan_mika || 0} · Vakum 25: {divData.scan_vakum || 0} · Vakum 150: {divData.scan_vakum_150 || 0}
+                                </span>
+                              </div>
+                            )
                             : `${divData.completed_count || 0} ${divConfig.unitLabel || 'lot'}`
 
                           const remainingVal = divConfig.id === 'PACKING'
-                            ? `${divData.printed_count || 0} QR · selisih ${(divData.selisih_sales || 0) > 0 ? `+${divData.selisih_sales}` : (divData.selisih_sales || 0)}`
+                            ? (
+                              <div className="flex flex-col items-end leading-snug">
+                                <span>{divData.printed_count || 0} QR</span>
+                                <span
+                                  className={`text-[11px] font-normal mt-0.5 ${
+                                    selisihGudang > 0
+                                      ? 'text-[#B26A00]'
+                                      : selisihGudang < 0
+                                      ? 'text-[#D32F2F]'
+                                      : 'text-[#556575]'
+                                  }`}
+                                >
+                                  {selisihGudang > 0
+                                    ? `${selisihGudang} belum masuk gudang`
+                                    : selisihGudang < 0
+                                    ? `Lebih ${Math.abs(selisihGudang)} di gudang`
+                                    : 'Sesuai gudang'}
+                                </span>
+                              </div>
+                            )
                             : divConfig.id === 'CETAK'
                             ? '-'
                             : `${divData.printed_count || 0} ${divConfig.unitLabel || 'lot'}`
 
-                          const voidVal = divConfig.id === 'CETAK' || divConfig.id === 'PACKING'
+                          const voidVal = divConfig.id === 'CETAK'
                             ? `${divData.reject_count || 0} reject`
                             : `${divData.void_count || 0} void${(divData.reject_count || 0) > 0 ? ` · ${divData.reject_count} reject` : ''}`
 
-                          const hasRemainingQr = (divData.printed_count || 0) > 0 && !isHistorical
+                          const hasRemainingQr = (divData.printed_count || 0) > 0 && ((divData.pending_lots || []).length > 0 || divConfig.id !== 'PACKING')
 
                           return (
                             <tr key={divConfig.id} className="hover:bg-[#FAF8F4]/70 transition-colors">
@@ -887,16 +1064,19 @@ export default function PpicDailySummaryView() {
 
                           <div>
                             <div className="text-xs text-text-secondary leading-tight truncate">
-                              Sudah scan (Packing)
+                              Selesai dikemas
                             </div>
                             <div className="text-lg font-semibold text-brand-blue-dark tabular-nums mt-0.5">
                               {divData.scan_pack || 0} <span className="text-xs font-normal text-text-secondary">pack</span>
+                            </div>
+                            <div className="text-[11px] text-text-secondary leading-tight mt-0.5">
+                              Mika {divData.scan_mika || 0} · Vakum 25: {divData.scan_vakum || 0} · Vakum 150: {divData.scan_vakum_150 || 0}
                             </div>
                           </div>
 
                           <div>
                             <div className="text-xs text-text-secondary leading-tight truncate">
-                              Audit penjualan
+                              Masuk gudang
                             </div>
                             <div className="text-lg font-semibold text-brand-green-dark tabular-nums mt-0.5">
                               {divData.sales_pack || 0} <span className="text-xs font-normal text-text-secondary">pack</span>
@@ -905,7 +1085,7 @@ export default function PpicDailySummaryView() {
 
                           <div>
                             <div className="text-xs text-text-secondary leading-tight truncate">
-                              Selisih (Audit)
+                              Selisih gudang
                             </div>
                             <div className={`text-lg font-semibold tabular-nums mt-0.5 ${
                               (divData.selisih_sales || 0) === 0
@@ -958,8 +1138,8 @@ export default function PpicDailySummaryView() {
                         </div>
                       )}
 
-                      {/* Alert & Tombol Rekonsiliasi Sisa QR */}
-                      {(divData.printed_count || 0) > 0 && !isHistorical && (
+                      {/* Alert & Tombol Rekonsiliasi Sisa QR (Berlaku juga untuk sisa tanggal sebelumnya) */}
+                      {(divData.printed_count || 0) > 0 && ((divData.pending_lots || []).length > 0 || divConfig.id !== 'PACKING') && (
                         <div className="px-4 py-2.5 bg-brand-gold/10 border-t border-brand-gold/30 flex items-center justify-between gap-3 text-xs">
                           <div className="flex items-center gap-2 text-brand-gold-dark font-medium min-w-0">
                             <span className="w-2 h-2 rounded-full bg-brand-gold-dark shrink-0" />
@@ -1185,16 +1365,30 @@ export default function PpicDailySummaryView() {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={fetchInventory}
-                    disabled={loadingInventory}
-                    className="p-1.5 rounded-lg text-text-secondary hover:text-brand-blue-dark hover:bg-bg-cream active:scale-95 cursor-pointer transition-all focus-visible:outline-none"
-                    title="Perbarui stok"
-                    aria-label="Perbarui stok"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loadingInventory ? 'animate-spin text-brand-blue-dark' : ''}`} />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {canAccess('freezer_sales:view', currentUser, isDevMode) && (
+                      <button
+                        type="button"
+                        onClick={() => navigateToRoute({ stage: 'PROD_2', prod2Tab: 'PRODUCTS' })}
+                        className="h-8 px-2.5 rounded-lg border border-bg-cream-dark bg-white hover:bg-bg-cream text-xs font-semibold text-[#3A6B80] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Buka halaman Gudang"
+                      >
+                        <span>Gudang</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={fetchInventory}
+                      disabled={loadingInventory}
+                      className="p-1.5 rounded-lg text-text-secondary hover:text-brand-blue-dark hover:bg-bg-cream active:scale-95 cursor-pointer transition-all focus-visible:outline-none"
+                      title="Perbarui stok"
+                      aria-label="Perbarui stok"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingInventory ? 'animate-spin text-brand-blue-dark' : ''}`} />
+                    </button>
+                  </div>
                 </div>
 
                 {inventoryList.length === 0 ? (
@@ -1530,7 +1724,7 @@ export default function PpicDailySummaryView() {
               </Button>
               <Button
                 type="button"
-                variant="destructive"
+                variant="danger"
                 size="sm"
                 onClick={handleConfirmVoid}
                 loading={isVoiding}

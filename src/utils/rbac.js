@@ -32,6 +32,8 @@ const P1_STAGE_VIEW_PERMS = [
 ]
 
 const P2_STAGE_VIEW_PERMS = [
+  'ppic_sales:view',
+  'ppic_fg_stock:view',
   'prod2_assembly:view',
   'prod2_packing:view',
   'freezer_sales:view',
@@ -60,7 +62,9 @@ export const ROUTE_PERMISSION_MAP = {
   SAUCE: 'sauce:view',
   LOGS: 'logs:view',
 
-  // Produksi 2
+  // Produksi 2 & Data Penjualan/Stok PPIC
+  PPIC_SALES: 'ppic_sales:view',
+  PPIC_FG_STOCK: 'ppic_fg_stock:view',
   PROD2_INBOUND: 'prod2_assembly:view',
   PROD2_ASSEMBLY: 'prod2_assembly:view',
   PROD2_FREEZER: 'prod2_packing:view',
@@ -239,6 +243,24 @@ export const PERMISSION_MODULES = [
     actions: [
       { code: 'scan:operate', label: 'Operasi Scan', type: 'update' },
       { code: 'scan:settings', label: 'Ubah Mode Scan', type: 'update' }
+    ]
+  },
+  {
+    feature: 'ppic_sales',
+    title: 'Laporan Penjualan & Permintaan (PPIC)',
+    description: 'Pantauan volume terjual per SKU/channel dan rincian transaksi read-only',
+    viewPerm: 'ppic_sales:view',
+    actions: [
+      { code: 'ppic_sales:view', label: 'Lihat Laporan', type: 'view' }
+    ]
+  },
+  {
+    feature: 'ppic_fg_stock',
+    title: 'Kontrol Stok Barang Jadi (PPIC)',
+    description: 'Pantauan stok freezer, ketahanan stok (DOS), dan riwayat penerimaan read-only',
+    viewPerm: 'ppic_fg_stock:view',
+    actions: [
+      { code: 'ppic_fg_stock:view', label: 'Lihat Stok Jadi', type: 'view' }
     ]
   },
   {

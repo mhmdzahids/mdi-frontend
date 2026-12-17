@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useCallback, useMemo } from 'react'
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useProduction1Store } from '../store/production1Store'
 import { canExportExcel } from '../utils/permissions'
 import { useLockBodyScroll } from '../utils/useLockBodyScroll'
@@ -9,7 +9,6 @@ import { ListRowSkeleton } from './ui/Skeleton'
 import ExportReportBottomSheet from './ExportReportBottomSheet'
 import {
   SearchIcon,
-  FilterIcon,
   XIcon,
   AlertIcon
 } from './Icons'
@@ -21,7 +20,9 @@ import {
   ChevronDown,
   ChevronUp,
   Info,
-  Download
+  Filter,
+  FileSpreadsheet,
+  Check
 } from 'lucide-react'
 import {
   CardShell,
@@ -167,7 +168,28 @@ export default function SupplierInboundView() {
   // Tab Filter Utama (Gambar 1: Persis seperti Riwayat / Logs)
   const [activeTab, setActiveTab] = useState('ALL') // 'ALL' | 'INBOUND' | 'OUTBOUND' | 'INVENTORY'
   const [searchQuery, setSearchQuery] = useState('')
-  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false)
+  const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false)
+  const filterMenuRef = useRef(null)
+
+  useEffect(() => {
+    if (!isFilterMenuOpen) return undefined
+    const handleOutside = (e) => {
+      if (filterMenuRef.current && !filterMenuRef.current.contains(e.target)) {
+        setIsFilterMenuOpen(false)
+      }
+    }
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsFilterMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('touchstart', handleOutside)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('touchstart', handleOutside)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [isFilterMenuOpen])
 
   // Filter Kategori & Tanggal (Default: 'all' = tampilkan semua data masuk & keluar)
   const [filterCategory, setFilterCategory] = useState('ALL') // 'ALL' | 'KULIT' | 'DAGING' | ...
@@ -206,6 +228,10 @@ export default function SupplierInboundView() {
   const supplierOutboundList = rawSupplierOutboundList || EMPTY_INBOUND_LIST
   const fetchSupplierOutbound = useProduction1Store((s) => s.fetchSupplierOutbound)
   const createSupplierOutbound = useProduction1Store((s) => s.createSupplierOutbound)
+  const pendingReturns = useProduction1Store((s) => s.pendingReturns) || EMPTY_INBOUND_LIST
+  const fetchPendingReturns = useProduction1Store((s) => s.fetchPendingReturns)
+  const acceptSupplierReturn = useProduction1Store((s) => s.acceptSupplierReturn)
+  const [acceptingReturnCode, setAcceptingReturnCode] = useState(null)
 
   const openBatchPrintModal = useProduction1Store((s) => s.openBatchPrintModal)
   const setPrintModal = useProduction1Store((s) => s.setPrintModal)
@@ -236,6 +262,7 @@ export default function SupplierInboundView() {
     setIsLoadingInbound(true)
     try {
       const catParam = filterCategory === 'ALL' ? null : filterCategory
+      fetchPendingReturns?.()
       if (filterPreset === 'recent') {
         await Promise.all([
           fetchSupplierInbound(getYesterdayStr(), catParam, getTodayStr()),
@@ -260,7 +287,7 @@ export default function SupplierInboundView() {
     } finally {
       setIsLoadingInbound(false)
     }
-  }, [fetchSupplierInbound, fetchSupplierOutbound, filterPreset, filterCategory, rangeStartDate, rangeEndDate, selectedDate])
+  }, [fetchSupplierInbound, fetchSupplierOutbound, fetchPendingReturns, filterPreset, filterCategory, rangeStartDate, rangeEndDate, selectedDate])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -392,8 +419,9 @@ export default function SupplierInboundView() {
 
   const handleQuantityChange = (val) => {
     setFormError('')
-    // Sanitasi: hanya angka dan satu titik desimal
-    const cleaned = val.replace(/[^0-9.]/g, '')
+    const raw = val.replace(/[^0-9.]/g, '')
+    const parts = raw.split('.')
+    const cleaned = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw
     setQuantity(cleaned)
   }
 
@@ -416,6 +444,7 @@ export default function SupplierInboundView() {
   // Submit Form Ketat (Strict Margin of Error)
   const handleSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault()
+    if (submitting) return
     setFormError('')
 
     // 1. Validasi Kategori
@@ -597,6 +626,7 @@ export default function SupplierInboundView() {
   // Submit Modal Keluarkan Stok
   const handleStockOutSubmit = async (e) => {
     if (e && e.preventDefault) e.preventDefault()
+    if (isSubmittingStockOut) return
     setStockOutError('')
 
     const numQty = parseFloat(stockOutQty)
@@ -1263,6 +1293,21 @@ export default function SupplierInboundView() {
               label: 'Kategori',
               value: INBOUND_CATEGORIES.find((c) => c.id === item.category)?.label || item.category || '-'
             },
+            ...(item.lot_status
+              ? [
+                  {
+                    label: 'Status di Divisi',
+                    value:
+                      item.lot_status.startsWith('IN_TRANSIT')
+                        ? 'Dalam transit (belum scan in)'
+                        : item.lot_status === 'CONSUMED'
+                          ? 'Habis dipakai'
+                          : item.lot_status === 'CLOSED'
+                            ? 'Retur diterima'
+                            : 'Sudah diterima divisi'
+                  }
+                ]
+              : []),
             {
               label: 'Petugas Pengeluar',
               value: item.dispatched_by || 'PPIC',
@@ -1526,6 +1571,23 @@ export default function SupplierInboundView() {
                         <ArrowUpRight className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                         <span>{targetStationName}</span>
                       </span>
+                      {item.lot_status && (
+                        <span className={`block text-[11px] font-medium mt-0.5 ${
+                          item.lot_status.startsWith('IN_TRANSIT')
+                            ? 'text-[#8F6A16]'
+                            : item.lot_status === 'CONSUMED'
+                              ? 'text-[#556575]'
+                              : 'text-[#216347]'
+                        }`}>
+                          {item.lot_status.startsWith('IN_TRANSIT')
+                            ? 'Dalam transit'
+                            : item.lot_status === 'CONSUMED'
+                              ? 'Habis dipakai'
+                              : item.lot_status === 'CLOSED'
+                                ? 'Retur selesai'
+                                : 'Diterima divisi'}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 max-w-[240px] align-middle">
                       <span className="text-[#2C3E50] font-medium block">{item.dispatched_by || 'PPIC'}</span>
@@ -1581,7 +1643,7 @@ export default function SupplierInboundView() {
                     <span className="font-semibold text-[#2C3E50] block">{item.item_name}</span>
                     <span className="text-[11px] text-[#556575]">
                       {catLabel}
-                      {item.delivery_note_number ? ` · SJ ${item.delivery_note_number}` : ''}
+                      {(item.document_no || item.delivery_note_number) ? ` · SJ ${item.document_no || item.delivery_note_number}` : ''}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-right tabular-nums align-middle whitespace-nowrap">
@@ -1642,7 +1704,7 @@ export default function SupplierInboundView() {
     <div className="space-y-3 pb-4 md:pb-0 font-sans select-none">
       {/* 1. Toolbar Pencarian, Filter, Ekspor & Catat Barang Masuk */}
       <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 pt-0.5">
-        <div className="flex items-center gap-2 flex-1 min-w-0">
+        <div className="relative flex items-center gap-2 flex-1 min-w-0">
           {/* Kolom Pencarian Langsung */}
           <div className="relative flex-1 min-w-0">
             <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#556575] pointer-events-none" />
@@ -1665,38 +1727,179 @@ export default function SupplierInboundView() {
             )}
           </div>
 
-          {/* Tombol Filter dengan Badge Indikator Jumlah Filter Aktif (Persis Logs) */}
-          <button
-            type="button"
-            onClick={() => setIsFilterModalOpen(true)}
-            className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0 shadow-2xs ${
-              isFilterActive
-                ? 'bg-[#EEF5F9] border-[#4685ac] text-[#4685ac]'
-                : 'bg-white border-[#EDE8DF] text-[#2C3E50] hover:bg-[#F5F1EB]'
-            }`}
-            title="Buka pengaturan filter"
-            aria-label="Buka filter lanjutan"
-          >
-            <FilterIcon className="w-3.5 h-3.5" />
-            <span>Filter</span>
-            {activeFilterCount > 0 && (
-              <span className="w-4 h-4 rounded-full bg-[#4685ac] text-white text-[10px] font-bold flex items-center justify-center">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
+          {/* Tombol Filter Ikon Corong Biru + Popover */}
+          <div className="sm:relative" ref={filterMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsFilterMenuOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={isFilterMenuOpen}
+              className="w-10 h-10 rounded-xl bg-[#3A6B80] hover:bg-[#2D5566] active:bg-[#234351] border border-[#3A6B80] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors shadow-xs relative"
+              title="Buka pengaturan filter"
+              aria-label="Buka filter lanjutan"
+            >
+              <Filter className="w-4 h-4" aria-hidden="true" />
+              {(activeFilterCount > 0 || isFilterActive) && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-white" />
+              )}
+            </button>
 
-          {/* Tombol Ekspor Excel Cepat (PPIC / Supervisor) */}
+            {isFilterMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Filter barang masuk"
+                className="absolute right-0 top-full mt-1.5 z-30 w-full max-w-[304px] sm:w-[320px] bg-white border border-[#EDE8DF] rounded-2xl shadow-lg p-3"
+              >
+                {/* Bagian Kategori */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#556575]">
+                      Kategori
+                    </span>
+                    {isFilterActive && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilter}
+                        className="text-[11px] font-semibold text-[#3A6B80] hover:underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { id: 'ALL', label: 'Semua' },
+                      ...INBOUND_CATEGORIES
+                    ].map((cat) => {
+                      const selected = filterCategory === cat.id
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          onClick={() => handleFilterCategoryChange(cat.id)}
+                          className={`px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-1.5 border cursor-pointer transition-colors ${
+                            selected
+                              ? 'bg-[#EEF5F9] text-[#2C3E50] border-[#6A9DB3]/50 font-semibold'
+                              : 'bg-[#FAF8F4] text-[#2C3E50] border-transparent hover:border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                          }`}
+                        >
+                          <span className="truncate">{cat.label}</span>
+                          {selected && <Check className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Pemisah Kategori & Waktu */}
+                <div className="my-3 border-t border-[#EDE8DF]" />
+
+                {/* Bagian Waktu */}
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#556575] mb-2">
+                    Waktu
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { id: 'all', label: 'Semua waktu' },
+                      { id: 'recent', label: '2 hari terakhir' },
+                      { id: 'today', label: 'Hari ini' },
+                      { id: 'yesterday', label: 'Kemarin' },
+                      { id: 'single', label: 'Pilih tanggal' },
+                      { id: 'range', label: 'Rentang tanggal' }
+                    ].map((p) => {
+                      const selected = filterPreset === p.id
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={selected}
+                          onClick={() => applyPreset(p.id)}
+                          className={`px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-1.5 border cursor-pointer transition-colors ${
+                            selected
+                              ? 'bg-[#EEF5F9] text-[#2C3E50] border-[#6A9DB3]/50 font-semibold'
+                              : 'bg-[#FAF8F4] text-[#2C3E50] border-transparent hover:border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                          }`}
+                        >
+                          <span className="truncate">{p.label}</span>
+                          {selected && <Check className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {filterPreset === 'single' && (
+                    <div className="mt-2.5 pt-2.5 border-t border-[#EDE8DF] flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#556575]">Tanggal</span>
+                      <input
+                        type="date"
+                        value={selectedDate}
+                        onChange={(e) => {
+                          setSelectedDate(e.target.value)
+                          const catParam = filterCategory === 'ALL' ? null : filterCategory
+                          if (e.target.value) fetchSupplierInbound(e.target.value, catParam)
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:ring-2 focus:ring-[#3A6B80]"
+                      />
+                    </div>
+                  )}
+
+                  {filterPreset === 'range' && (
+                    <div className="mt-2.5 pt-2.5 border-t border-[#EDE8DF] space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-semibold text-[#556575]">Dari</span>
+                          <input
+                            type="date"
+                            value={rangeStartDate}
+                            onChange={(e) => setRangeStartDate(e.target.value)}
+                            className="w-full px-2 py-1.5 rounded-xl border border-[#EDE8DF] bg-white text-[11px] font-semibold text-[#2C3E50] focus:outline-none focus:ring-2 focus:ring-[#3A6B80]"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-[11px] font-semibold text-[#556575]">Sampai</span>
+                          <input
+                            type="date"
+                            value={rangeEndDate}
+                            onChange={(e) => setRangeEndDate(e.target.value)}
+                            className="w-full px-2 py-1.5 rounded-xl border border-[#EDE8DF] bg-white text-[11px] font-semibold text-[#2C3E50] focus:outline-none focus:ring-2 focus:ring-[#3A6B80]"
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (rangeStartDate && rangeEndDate) {
+                            const catParam = filterCategory === 'ALL' ? null : filterCategory
+                            fetchSupplierInbound(rangeStartDate, catParam, rangeEndDate)
+                            setIsFilterMenuOpen(false)
+                          }
+                        }}
+                        className="w-full h-8 bg-[#3A6B80] hover:bg-[#2D5566] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                      >
+                        Terapkan
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Tombol Unduh Excel Hijau (PPIC / Supervisor) */}
           {canExport && (
             <button
               type="button"
               onClick={() => setIsExportSheetOpen(true)}
-              className="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold border border-[#3A6B80] bg-[#EEF5F9] text-[#3A6B80] hover:bg-[#D1E4EF] active:bg-[#C5DFEA] flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0 shadow-2xs"
-              title="Buka dialog ekspor laporan Excel"
-              aria-label="Buka dialog ekspor laporan Excel"
+              className="h-10 px-3 sm:px-3.5 bg-[#2F7D5B] hover:bg-[#256348] active:bg-[#1E523B] border border-[#2F7D5B] text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors shadow-xs"
+              title="Unduh Excel"
+              aria-label="Unduh Excel"
             >
-              <Download className="w-3.5 h-3.5 text-[#3A6B80] stroke-[2.2]" />
-              <span>Ekspor</span>
+              <FileSpreadsheet className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
+              <span>Unduh Excel</span>
             </button>
           )}
         </div>
@@ -1737,6 +1940,47 @@ export default function SupplierInboundView() {
           )
         })}
       </div>
+
+      {/* Retur Sisa Bahan dari Divisi Produksi */}
+      {pendingReturns.length > 0 && (
+        <div className="bg-[#FAF4E6] border border-[#F3E5C1] rounded-xl p-3 space-y-2 shadow-2xs">
+          <span className="text-xs font-bold text-[#8F6A16] block">
+            Retur sisa bahan menunggu konfirmasi ({pendingReturns.length})
+          </span>
+          <div className="space-y-1.5">
+            {pendingReturns.map((ret) => (
+              <div
+                key={ret.lot_qr_code}
+                className="bg-white border border-[#F3E5C1] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold text-[#2C3E50] block truncate">
+                    {ret.item_name} ({ret.quantity} {formatUnitDisplay(ret.unit)})
+                  </span>
+                  <span className="font-mono text-[11px] text-[#556575] block">
+                    {ret.lot_qr_code} · dari {ret.origin_station}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={acceptingReturnCode === ret.lot_qr_code}
+                  onClick={async () => {
+                    setAcceptingReturnCode(ret.lot_qr_code)
+                    try {
+                      await acceptSupplierReturn(ret.lot_qr_code)
+                    } finally {
+                      setAcceptingReturnCode(null)
+                    }
+                  }}
+                  className="h-8 px-3 rounded-lg bg-[#8F6A16] hover:bg-[#7A5912] text-white text-xs font-semibold shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  {acceptingReturnCode === ret.lot_qr_code ? 'Memproses...' : 'Terima retur'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Tag Filter Aktif yang Dapat Dihapus Satuan (Persis Logs) */}
       {isFilterActive && (
@@ -2009,10 +2253,10 @@ export default function SupplierInboundView() {
                               <td className="py-3 px-4 font-semibold text-[#2C3E50]">{inv.itemName}</td>
                               <td className="py-3 px-4 text-[#556575]">{catLabel}</td>
                               <td className="py-3 px-4 text-right tabular-nums text-[#2C3E50]">
-                                {inv.totalMasuk} {unitText}
+                                {inv.totalInbound} {unitText}
                               </td>
                               <td className="py-3 px-4 text-right tabular-nums text-[#556575]">
-                                {inv.totalKeluar} {unitText}
+                                {inv.totalOutbound} {unitText}
                               </td>
                               <td className={`py-3 px-4 text-right tabular-nums font-semibold ${inv.stokTersedia <= 0 ? 'text-rose-700' : 'text-[#216347]'}`}>
                                 {inv.stokTersedia} {unitText}
@@ -2461,7 +2705,9 @@ export default function SupplierInboundView() {
                         disabled={isSubmittingStockOut}
                         onChange={(e) => {
                           setStockOutError('')
-                          setStockOutQty(e.target.value.replace(/[^0-9.]/g, ''))
+                          const raw = e.target.value.replace(/[^0-9.]/g, '')
+                          const parts = raw.split('.')
+                          setStockOutQty(parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw)
                         }}
                         placeholder={`Maks ${currentRemaining}`}
                         className="flex-1 h-11 px-3.5 bg-white border border-[#EDE8DF] rounded-xl text-sm font-bold text-[#2C3E50] placeholder-[#6B7B8D] focus-visible:outline-none focus-visible:border-[#4685ac] focus-visible:ring-2 focus-visible:ring-[#4685ac]/20 shadow-2xs tabular-nums"
@@ -2533,157 +2779,6 @@ export default function SupplierInboundView() {
         </div>
       )}
 
-      {/* Modal Bottom-Sheet / Dialog Filter Lanjutan (Persis seperti Riwayat / Logs) */}
-      <Modal
-        isOpen={isFilterModalOpen}
-        onClose={() => setIsFilterModalOpen(false)}
-        title="Filter & urutkan riwayat"
-        subtitle="Atur kriteria data barang yang ditampilkan"
-        size="sm"
-      >
-        <div className="space-y-4">
-          {/* Pilihan Kategori Barang */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[#2C3E50] block">
-              Kategori barang
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {[
-                { id: 'ALL', label: 'Semua Kategori' },
-                ...INBOUND_CATEGORIES
-              ].map((cat) => {
-                const isSelected = filterCategory === cat.id
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => handleFilterCategoryChange(cat.id)}
-                    className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
-                      isSelected
-                        ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
-                        : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Pilihan Rentang Waktu */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[#2C3E50] block">
-              Rentang waktu
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {[
-                { id: 'all', label: 'Semua Waktu' },
-                { id: 'recent', label: 'Hari Ini & Kemarin' },
-                { id: 'today', label: 'Hari Ini' },
-                { id: 'yesterday', label: 'Kemarin' },
-                { id: 'single', label: 'Pilih Tanggal' },
-                { id: 'range', label: 'Rentang Tanggal' }
-              ].map((p) => {
-                const isSelected = filterPreset === p.id
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => applyPreset(p.id)}
-                    className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
-                      isSelected
-                        ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
-                        : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                )
-              })}
-            </div>
-
-            {/* Input Tanggal Tunggal */}
-            {filterPreset === 'single' && (
-              <div className="pt-2 space-y-1">
-                <label className="text-[11px] font-semibold text-[#6B7B8D] block">
-                  Pilih tanggal:
-                </label>
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => {
-                    setSelectedDate(e.target.value)
-                    const catParam = filterCategory === 'ALL' ? null : filterCategory
-                    if (e.target.value) fetchSupplierInbound(e.target.value, catParam)
-                  }}
-                  className="w-full h-10 px-3 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:border-[#4685ac] shadow-2xs cursor-pointer"
-                />
-              </div>
-            )}
-
-            {/* Input Rentang Tanggal */}
-            {filterPreset === 'range' && (
-              <div className="pt-2 space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[11px] font-semibold text-[#6B7B8D] block mb-1">
-                      Dari
-                    </label>
-                    <input
-                      type="date"
-                      value={rangeStartDate}
-                      onChange={(e) => setRangeStartDate(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:border-[#4685ac] shadow-2xs cursor-pointer"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-[#6B7B8D] block mb-1">
-                      Sampai
-                    </label>
-                    <input
-                      type="date"
-                      value={rangeEndDate}
-                      onChange={(e) => setRangeEndDate(e.target.value)}
-                      className="w-full h-10 px-2.5 rounded-xl border border-[#EDE8DF] bg-white text-xs font-semibold text-[#2C3E50] focus:outline-none focus:border-[#4685ac] shadow-2xs cursor-pointer"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (rangeStartDate && rangeEndDate) {
-                      const catParam = filterCategory === 'ALL' ? null : filterCategory
-                      fetchSupplierInbound(rangeStartDate, catParam, rangeEndDate)
-                    }
-                  }}
-                  className="w-full h-9 bg-[#4685ac] hover:bg-[#3A6B80] text-white text-xs font-bold rounded-xl cursor-pointer transition active:scale-95 shadow-2xs"
-                >
-                  Terapkan rentang tanggal
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Tombol Aksi Modal */}
-          <div className="flex items-center justify-between pt-3 border-t border-[#EDE8DF] gap-2">
-            <button
-              type="button"
-              onClick={handleResetFilter}
-              className="min-h-[44px] px-3 py-2 text-xs font-semibold text-[#6B7B8D] hover:text-[#2C3E50] cursor-pointer transition rounded-xl"
-            >
-              Reset default
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFilterModalOpen(false)}
-              className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-[#4685ac] text-white hover:bg-[#3A6B80] cursor-pointer shadow-xs transition active:scale-95"
-            >
-              Selesai
-            </button>
-          </div>
-        </div>
-      </Modal>
 
       {/* 5. Bottom Sheet Ekspor Laporan PPIC (Barang Masuk, Keluar, Inventory, Mutasi) */}
       <ExportReportBottomSheet

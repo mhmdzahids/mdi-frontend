@@ -1,6 +1,7 @@
-import { Fragment, useState, useEffect, useMemo } from 'react'
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
+import { Filter, Check } from 'lucide-react'
 import { useProduction1Store } from '../store/production1Store'
-import { filterAndSortCustodyLogs, groupLotsByDay } from '../utils/dateFilter'
+import { filterAndSortCustodyLogs, groupLotsByDay, normalizeStationGroup, getDeliveryInfo } from '../utils/dateFilter'
 import { Badge } from './ui/Badge'
 import { Modal } from './ui/Modal'
 import {
@@ -12,11 +13,9 @@ import {
   AlertIcon,
   CheckIcon,
   BagIcon,
-  FilterIcon,
   ClockIcon,
   SearchIcon,
   XIcon,
-  RefreshIcon,
   ChevronDownIcon
 } from './Icons'
 
@@ -37,8 +36,11 @@ const OPERATOR_NAMES = {
   'OPR-GUDANG': 'Hadi Prasetyo',
   'PIC-GUDANG': 'Pak Arif (PIC)',
   'STK-YOSI': 'Pak Yosi (PPIC)',
+  'PPIC-AYU': 'Ayu (PPIC)',
+  'AYU PPIC': 'Ayu (PPIC)',
   'SYSTEM_API': 'Sistem'
 }
+
 
 function formatOperatorName(userId) {
   if (!userId) return 'Operator'
@@ -64,7 +66,8 @@ const QUICK_FILTER_CHIPS = [
   { id: 'SCAN_OUT', label: 'Pengiriman' },
   { id: 'SCAN_IN', label: 'Penerimaan' },
   { id: 'QR_PRINTED', label: 'QR disiapkan' },
-  { id: 'CONSUMED', label: 'Habis terpakai' }
+  { id: 'CONSUMED', label: 'Habis terpakai' },
+  { id: 'ANOMALY', label: 'Anomali' }
 ]
 
 // Pemformat nama stasiun ke bahasa Indonesia sehari-hari
@@ -73,17 +76,22 @@ function formatStationName(name, isShort = false) {
   const clean = String(name).trim().toUpperCase()
 
   const dict = {
+    INBOUND: isShort ? 'Gudang PPIC' : 'Gudang PPIC',
     MEAT_STATION: isShort ? 'Daging' : 'Stasiun Daging',
     SEASONING_STATION: isShort ? 'Bumbu' : 'Stasiun Bumbu',
     WRAPPER_STATION: isShort ? 'Kulit' : 'Stasiun Kulit',
     SKIN_STATION: isShort ? 'Kulit' : 'Stasiun Kulit',
     SAUCE_STATION: isShort ? 'Saos' : 'Stasiun Saos',
     MEAT_MIXING_STATION: isShort ? 'Mixer' : 'Mixer Daging',
+    MEAT_PREP_MIXING: isShort ? 'Mixer' : 'Mixer Daging',
     GRINDING_STATION: isShort ? 'Mixer' : 'Mixer Daging',
     MIXING_STATION: isShort ? 'Mixer' : 'Mixer Daging',
     ASSEMBLY_STATION: isShort ? 'Cetak' : 'Bagian Cetak',
     FINISHING_STATION: isShort ? 'Finishing' : 'Finishing & Packing',
-    PACKING_STATION: isShort ? 'Packing' : 'Bagian Packing'
+    PACKING_STATION: isShort ? 'Packing' : 'Bagian Packing',
+    SALES_STATION: isShort ? 'Gudang' : 'Gudang Penjualan',
+    GUDANG_STATION: isShort ? 'Gudang' : 'Gudang Penjualan',
+    FREEZER_STATION: isShort ? 'Freezer' : 'Gudang Freezer'
   }
 
   if (dict[clean]) return dict[clean]
@@ -109,11 +117,16 @@ function formatShortTime(timestampStr) {
 // Format nama plural jenis lot untuk grup aksi massal
 function getItemPluralLabel(lotCode) {
   const code = String(lotCode || '').toUpperCase()
+  if (code.startsWith('OUT-DG-')) return 'bahan daging'
+  if (code.startsWith('OUT-BM-')) return 'bahan bumbu'
+  if (code.startsWith('OUT-KL-')) return 'bahan kulit'
+  if (code.startsWith('OUT-SA-')) return 'bahan saos'
+  if (code.startsWith('OUT-KM-')) return 'bahan kemasan'
   if (code.startsWith('AD-')) return 'adonan'
   if (code.startsWith('DG-')) return 'wadah daging'
   if (code.startsWith('BM-') || code.startsWith('BS-')) return 'karung bumbu'
   if (code.startsWith('KL-')) return 'kemasan kulit'
-  if (code.startsWith('SS-')) return 'bal saos'
+  if (code.startsWith('SS-') || code.startsWith('SA-')) return 'bal saos'
   if (code.startsWith('TR-')) return 'tray'
   if (code.startsWith('FG-')) return 'produk jadi'
   return 'item'
@@ -127,6 +140,7 @@ function getEventIconConfig(actionType) {
       return { icon: SendIcon, tintBg: 'bg-[#EEF5F9]', tintText: 'text-[#4685ac]' }
     case 'SCAN_IN':
     case 'PULL_SCAN_IN':
+    case 'SALES_STAGED_ACC':
       return { icon: ReceiveIcon, tintBg: 'bg-emerald-50', tintText: 'text-emerald-700' }
     case 'STOCK_IN':
       return { icon: CheckIcon, tintBg: 'bg-emerald-50', tintText: 'text-emerald-700' }
@@ -137,15 +151,23 @@ function getEventIconConfig(actionType) {
     case 'MIXING_COMPLETED':
       return { icon: MixerIcon, tintBg: 'bg-sky-50', tintText: 'text-sky-700' }
     case 'BUMBU_PORTION_CONSUMED':
+    case 'MATERIAL_STORED_IN_ROOM':
       return { icon: BagIcon, tintBg: 'bg-amber-50', tintText: 'text-amber-800' }
     case 'WRAPPER_PREPARED':
       return { icon: WrapperIcon, tintBg: 'bg-amber-50', tintText: 'text-amber-700' }
     case 'CONSUMED':
+    case 'MATERIAL_CONSUMED':
     case 'MATERIAL_USED':
       return { icon: CheckIcon, tintBg: 'bg-[#F5F1EB]', tintText: 'text-[#2C3E50]' }
     case 'LOT_VOIDED':
     case 'VOIDED':
+    case 'SCAN_REJECTED':
       return { icon: AlertIcon, tintBg: 'bg-rose-50', tintText: 'text-rose-600' }
+    case 'QR_REPRINTED':
+      return { icon: AlertIcon, tintBg: 'bg-[#FAF4E6]', tintText: 'text-[#8F6A16]' }
+    case 'MATERIAL_RETURNED':
+    case 'MATERIAL_RETURN_ACCEPTED':
+      return { icon: ReceiveIcon, tintBg: 'bg-[#EEF5F9]', tintText: 'text-[#3A6B80]' }
     default:
       return { icon: ClockIcon, tintBg: 'bg-[#F5F1EB]', tintText: 'text-[#6B7B8D]' }
   }
@@ -159,9 +181,13 @@ function getNaturalDescription(log, operatorName, targetStationLabel) {
 
   switch (act) {
     case 'SCAN_OUT':
+      if (String(log.stationId || '').toUpperCase() === 'INBOUND') {
+        return `Dikirim oleh ${operatorName} ke ${targetStationLabel}`
+      }
       return `Dikirim ke ${targetStationLabel} oleh ${operatorName}`
     case 'SCAN_IN':
     case 'PULL_SCAN_IN':
+    case 'SALES_STAGED_ACC':
       return `Diterima di ${formatStationName(log.stationId, true)} oleh ${operatorName}`
     case 'QR_PRINTED':
     case 'LOT_GENERATED': {
@@ -178,15 +204,26 @@ function getNaturalDescription(log, operatorName, targetStationLabel) {
       return `Adonan selesai dimix oleh ${operatorName}`
     case 'BUMBU_PORTION_CONSUMED':
       return `Bumbu racik dituang ke mixer oleh ${operatorName}`
+    case 'MATERIAL_STORED_IN_ROOM':
+      return `Dipakai sebagian, sisa disimpan di ruangan oleh ${operatorName}`
     case 'WRAPPER_PREPARED':
       return `Kulit disiapkan oleh ${operatorName}`
     case 'CONSUMED':
+    case 'MATERIAL_CONSUMED':
     case 'MATERIAL_USED':
       if (isAdonan) return `Selesai dicetak jadi dimsum oleh ${operatorName}`
       return `Habis terpakai oleh ${operatorName}`
     case 'LOT_VOIDED':
     case 'VOIDED':
       return `Label dibatalkan oleh ${operatorName}`
+    case 'SCAN_REJECTED':
+      return `Scan ditolak oleh ${operatorName}${notes ? ` (${notes})` : ''}`
+    case 'QR_REPRINTED':
+      return `Cetak ulang label QR oleh ${operatorName}`
+    case 'MATERIAL_RETURNED':
+      return `Sisa bahan diretur ke Frontdesk oleh ${operatorName}`
+    case 'MATERIAL_RETURN_ACCEPTED':
+      return `Retur sisa bahan diterima kembali oleh ${operatorName}`
     default:
       return `Aktivitas dicatat oleh ${operatorName}`
   }
@@ -199,11 +236,13 @@ export default function CustodyLogsView() {
   const activeStation = useProduction1Store((s) => s.activeStation)
   const activeProductionStage = useProduction1Store((s) => s.activeProductionStage)
   const isSupervisorUser = useProduction1Store((s) => s.isSupervisorUser)
-  const employeeDateScope = useProduction1Store((s) => s.employeeDateScope)
   const rawLogs = useProduction1Store((s) => s.custodyLogs)
   const isSyncing = useProduction1Store((s) => s.isSyncing)
-  const lastSyncedAt = useProduction1Store((s) => s.lastSyncedAt)
-  const syncWithBackend = useProduction1Store((s) => s.syncWithBackend)
+  const fetchInitialData = useProduction1Store((s) => s.fetchInitialData)
+
+  useEffect(() => {
+    fetchInitialData?.(true)
+  }, [fetchInitialData])
 
   const isSupervisor =
     userRole !== 'OPERATOR' &&
@@ -231,14 +270,35 @@ export default function CustodyLogsView() {
   const [supervisorDivision, setSupervisorDivision] = useState('ALL')
   const selectedDivision = isSupervisor ? supervisorDivision : userDefaultDivision
 
-  // Filter & Search states
-  const [dateScopeOverride, setDateScopeOverride] = useState(null) // null -> default ('ALL' untuk PPIC/Supervisor)
+  // Filter & Search states (Default 'ALL' untuk semua akun agar data divisi tampil saat dibuka)
+  const [dateScopeOverride, setDateScopeOverride] = useState(null)
   const [sortOrder, setSortOrder] = useState('NEWEST_FIRST')
   const [actionFilter, setActionFilter] = useState('ALL')
-  const effectiveDateScope = dateScopeOverride ?? (isSupervisor ? 'ALL' : (employeeDateScope || 'TODAY'))
+  const effectiveDateScope = dateScopeOverride ?? 'ALL'
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [isFilterModalOpen, setIsFilterModalOpen] = useState(false)
+  const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false)
+  const filterMenuRef = useRef(null)
+
+  useEffect(() => {
+    if (!isFilterMenuOpen) return undefined
+    const handleOutside = (e) => {
+      if (filterMenuRef.current && !filterMenuRef.current.contains(e.target)) {
+        setIsFilterMenuOpen(false)
+      }
+    }
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsFilterMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('touchstart', handleOutside)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('touchstart', handleOutside)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [isFilterMenuOpen])
 
   // Accordion state untuk grup aksi massal yang terbuka
   const [expandedGroupIds, setExpandedGroupIds] = useState(() => new Set())
@@ -259,22 +319,33 @@ export default function CustodyLogsView() {
     return () => clearTimeout(timer)
   }, [searchInput])
 
-  // Map Serah Terima: mendeteksi status SCAN_IN di stasiun tujuan
+  // Map Serah Terima: mendeteksi status SCAN_IN di stasiun tujuan (per-tujuan + fallback lotCode)
   const deliveryMap = useMemo(() => {
     const map = new Map()
     if (!Array.isArray(rawLogs)) return map
 
     rawLogs.forEach((lg) => {
       const act = String(lg.actionType || '').toUpperCase()
-      if (act === 'SCAN_IN' || act === 'PULL_SCAN_IN') {
+      if (
+        act === 'SCAN_IN' ||
+        act === 'PULL_SCAN_IN' ||
+        act === 'SALES_STAGED_ACC' ||
+        (act === 'STOCK_IN' && String(lg.stationId || '').toUpperCase() !== 'INBOUND')
+      ) {
         const code = lg.lotCode
-        if (code && !map.has(code)) {
-          map.set(code, {
-            isReceived: true,
-            receiverId: lg.userId,
-            receivedAt: lg.timestamp,
-            stationId: lg.stationId
-          })
+        if (!code) return
+        const info = {
+          isReceived: true,
+          receiverId: lg.userId,
+          receivedAt: lg.timestamp,
+          stationId: lg.stationId
+        }
+        const stGroup = normalizeStationGroup(lg.stationId)
+        if (stGroup && !map.has(`${code}::${stGroup}`)) {
+          map.set(`${code}::${stGroup}`, info)
+        }
+        if (!map.has(code)) {
+          map.set(code, info)
         }
       }
     })
@@ -403,21 +474,21 @@ export default function CustodyLogsView() {
 
   const isFilterActive =
     (isSupervisor && selectedDivision !== 'ALL') ||
-    (isSupervisor && effectiveDateScope !== 'ALL') ||
+    effectiveDateScope !== 'ALL' ||
     sortOrder !== 'NEWEST_FIRST' ||
     actionFilter !== 'ALL'
 
   const activeFilterCount =
     (isSupervisor && selectedDivision !== 'ALL' ? 1 : 0) +
-    (isSupervisor && effectiveDateScope !== 'ALL' ? 1 : 0) +
+    (effectiveDateScope !== 'ALL' ? 1 : 0) +
     (sortOrder !== 'NEWEST_FIRST' ? 1 : 0) +
     (actionFilter !== 'ALL' ? 1 : 0)
 
   const handleResetFilter = () => {
     if (isSupervisor) {
       setSupervisorDivision('ALL')
-      setDateScopeOverride(null)
     }
+    setDateScopeOverride(null)
     setSortOrder('NEWEST_FIRST')
     setActionFilter('ALL')
     setSearchInput('')
@@ -434,32 +505,9 @@ export default function CustodyLogsView() {
 
   return (
     <div className="space-y-3 pb-4 md:pb-0 font-sans select-none">
-      {/* 1. Header Ringkas & Status Kesegaran Data */}
-      <div className="flex items-center justify-between px-0.5 pt-0.5">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-[#2C3E50]">Riwayat aktivitas</span>
-          {lastSyncedAt && (
-            <span className="text-[11px] text-[#6B7B8D] font-medium tabular-nums">
-              · Diperbarui {formatShortTime(lastSyncedAt)}
-            </span>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => syncWithBackend()}
-          disabled={isSyncing}
-          className="h-8 px-2.5 rounded-lg border border-[#EDE8DF] bg-white hover:bg-[#F5F1EB] active:scale-[0.98] text-[#2C3E50] text-xs font-medium flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-          title="Sinkronkan data terbaru dari server"
-          aria-label="Segarkan data"
-        >
-          <RefreshIcon className={`w-3.5 h-3.5 text-[#6B7B8D] ${isSyncing ? 'animate-spin' : ''}`} />
-          <span className="text-[11px]">Segarkan</span>
-        </button>
-      </div>
 
       {/* 2. Toolbar Pencarian Otomatis & Tombol Filter */}
-      <div className="flex items-center gap-2">
+      <div className="relative flex items-center gap-2">
         {/* Kolom Pencarian Langsung (Debounce 300ms) */}
         <div className="relative flex-1 min-w-0">
           <SearchIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7B8D] pointer-events-none" />
@@ -486,26 +534,159 @@ export default function CustodyLogsView() {
           )}
         </div>
 
-        {/* Tombol Filter dengan Badge Indikator Jumlah Filter Aktif */}
-        <button
-          type="button"
-          onClick={() => setIsFilterModalOpen(true)}
-          className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0 shadow-2xs ${
-            isFilterActive
-              ? 'bg-[#EEF5F9] border-[#4685ac] text-[#4685ac]'
-              : 'bg-white border-[#EDE8DF] text-[#2C3E50] hover:bg-[#F5F1EB]'
-          }`}
-          title="Buka pengaturan filter"
-          aria-label="Buka filter lanjutan"
-        >
-          <FilterIcon className="w-3.5 h-3.5" />
-          <span>Filter</span>
-          {activeFilterCount > 0 && (
-            <span className="w-4 h-4 rounded-full bg-[#4685ac] text-white text-[10px] font-bold flex items-center justify-center">
-              {activeFilterCount}
-            </span>
+        {/* Tombol Filter Ikon Corong Biru + Popover */}
+        <div className="sm:relative" ref={filterMenuRef}>
+          <button
+            type="button"
+            onClick={() => setIsFilterMenuOpen((prev) => !prev)}
+            aria-haspopup="menu"
+            aria-expanded={isFilterMenuOpen}
+            className="w-10 h-10 rounded-xl bg-[#3A6B80] hover:bg-[#2D5566] active:bg-[#234351] border border-[#3A6B80] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors shadow-xs relative"
+            title="Buka pengaturan filter"
+            aria-label="Buka filter lanjutan"
+          >
+            <Filter className="w-4 h-4" aria-hidden="true" />
+            {(activeFilterCount > 0 || isFilterActive) && (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-white" />
+            )}
+          </button>
+
+          {isFilterMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Filter riwayat"
+              className="absolute right-0 top-full mt-1.5 z-30 w-full max-w-[304px] sm:w-[320px] bg-white border border-[#EDE8DF] rounded-2xl shadow-lg p-3"
+            >
+              {/* Pilihan Divisi (Khusus PPIC / Supervisor) */}
+              {isSupervisor && (
+                <>
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#556575]">
+                        Divisi
+                      </span>
+                      {isFilterActive && (
+                        <button
+                          type="button"
+                          onClick={handleResetFilter}
+                          className="text-[11px] font-semibold text-[#3A6B80] hover:underline cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {DIVISION_TABS.map((tab) => {
+                        const selected = selectedDivision === tab.id
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            onClick={() => {
+                              setSupervisorDivision(tab.id)
+                              setCurrentPage(1)
+                            }}
+                            className={`px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-1.5 border cursor-pointer transition-colors ${
+                              selected
+                                ? 'bg-[#EEF5F9] text-[#2C3E50] border-[#6A9DB3]/50 font-semibold'
+                                : 'bg-[#FAF8F4] text-[#2C3E50] border-transparent hover:border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                            }`}
+                          >
+                            <span className="truncate">{tab.label}</span>
+                            {selected && <Check className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <div className="my-3 border-t border-[#EDE8DF]" />
+                </>
+              )}
+
+              {/* Pilihan Rentang Waktu */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#556575]">
+                    Waktu
+                  </span>
+                  {!isSupervisor && isFilterActive && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilter}
+                      className="text-[11px] font-semibold text-[#3A6B80] hover:underline cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {DATE_SCOPE_OPTIONS.map((opt) => {
+                    const selected = effectiveDateScope === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setDateScopeOverride(opt.id)
+                          setCurrentPage(1)
+                        }}
+                        className={`px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-1.5 border cursor-pointer transition-colors ${
+                          selected
+                            ? 'bg-[#EEF5F9] text-[#2C3E50] border-[#6A9DB3]/50 font-semibold'
+                            : 'bg-[#FAF8F4] text-[#2C3E50] border-transparent hover:border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {selected && <Check className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="my-3 border-t border-[#EDE8DF]" />
+
+              {/* Urutan Waktu */}
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#556575] mb-2">
+                  Urutan
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { id: 'NEWEST_FIRST', label: 'Terbaru' },
+                    { id: 'OLDEST_FIRST', label: 'Terlama' }
+                  ].map((opt) => {
+                    const selected = sortOrder === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setSortOrder(opt.id)
+                          setCurrentPage(1)
+                        }}
+                        className={`px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-1.5 border cursor-pointer transition-colors ${
+                          selected
+                            ? 'bg-[#EEF5F9] text-[#2C3E50] border-[#6A9DB3]/50 font-semibold'
+                            : 'bg-[#FAF8F4] text-[#2C3E50] border-transparent hover:border-[#EDE8DF] hover:bg-[#F5F1EB]'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {selected && <Check className="w-3.5 h-3.5 text-[#3A6B80] shrink-0" aria-hidden="true" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
           )}
-        </button>
+        </div>
       </div>
 
       {/* 3. Baris Chip Jalan Pintas (Scroll Horizontal) */}
@@ -563,7 +744,7 @@ export default function CustodyLogsView() {
             </span>
           )}
 
-          {isSupervisor && effectiveDateScope !== 'ALL' && (
+          {effectiveDateScope !== 'ALL' && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF7F2] border border-[#EDE8DF] text-[11px] text-[#2C3E50] font-medium">
               <span>Waktu: {DATE_SCOPE_OPTIONS.find((o) => o.id === effectiveDateScope)?.label || effectiveDateScope}</span>
               <button
@@ -683,7 +864,7 @@ export default function CustodyLogsView() {
                           const operatorName = formatOperatorName(entry.userId)
                           const targetStationLabel = formatStationName(entry.targetStation, true)
                           const itemLabel = getItemPluralLabel(entry.items[0]?.lotCode)
-                          const receivedCount = entry.items.filter((it) => deliveryMap.get(it.lotCode)?.isReceived).length
+                          const receivedCount = entry.items.filter((it) => getDeliveryInfo(deliveryMap, it.lotCode, entry.targetStation)?.isReceived).length
 
                           let groupBadgeVariant = 'neutral'
                           let groupBadgeText = `${entry.count} item`
@@ -747,7 +928,7 @@ export default function CustodyLogsView() {
                                   <td colSpan={5} className="py-2.5 px-6">
                                     <div className="flex flex-wrap gap-1.5">
                                       {entry.items.map((it) => {
-                                        const isReceived = deliveryMap.get(it.lotCode)?.isReceived
+                                        const isReceived = getDeliveryInfo(deliveryMap, it.lotCode, entry.targetStation)?.isReceived
                                         return (
                                           <button
                                             key={it.lotCode}
@@ -774,7 +955,7 @@ export default function CustodyLogsView() {
                         const iconConfig = getEventIconConfig(log.actionType)
                         const IconComponent = iconConfig.icon
                         const operatorName = formatOperatorName(log.userId)
-                        const deliveryInfo = log.actionType === 'SCAN_OUT' ? deliveryMap.get(log.lotCode) : null
+                        const deliveryInfo = log.actionType === 'SCAN_OUT' ? getDeliveryInfo(deliveryMap, log.lotCode, log.targetStation) : null
                         const targetStationLabel = formatStationName(
                           log.targetStation || deliveryInfo?.stationId || 'Divisi Tujuan',
                           true
@@ -787,11 +968,14 @@ export default function CustodyLogsView() {
                         if (act === 'SCAN_OUT') {
                           badgeVariant = deliveryInfo ? 'success' : 'warning'
                           badgeText = deliveryInfo ? 'Diterima' : 'Menunggu diterima'
-                        } else if (act === 'SCAN_IN' || act === 'PULL_SCAN_IN' || act === 'STOCK_IN') {
+                        } else if (act === 'SCAN_IN' || act === 'PULL_SCAN_IN' || act === 'STOCK_IN' || act === 'SALES_STAGED_ACC') {
                           badgeVariant = 'success'
                           badgeText = 'Diterima'
-                        } else if (act === 'CONSUMED' || act === 'MATERIAL_USED') {
+                        } else if (act === 'CONSUMED' || act === 'MATERIAL_CONSUMED' || act === 'MATERIAL_USED') {
                           badgeText = 'Habis terpakai'
+                        } else if (act === 'MATERIAL_STORED_IN_ROOM') {
+                          badgeVariant = 'info'
+                          badgeText = 'Disimpan di ruangan'
                         } else if (act === 'QR_PRINTED' || act === 'LOT_GENERATED') {
                           badgeText = 'QR dicetak'
                         } else if (act === 'DOUGH_MIXED' || act === 'MIXING_COMPLETED') {
@@ -856,7 +1040,7 @@ export default function CustodyLogsView() {
 
                     // Hitung status penerimaan agregat
                     const receivedCount = entry.items.filter(
-                      (it) => deliveryMap.get(it.lotCode)?.isReceived
+                      (it) => getDeliveryInfo(deliveryMap, it.lotCode, entry.targetStation)?.isReceived
                     ).length
 
                     let groupBadgeVariant
@@ -946,7 +1130,7 @@ export default function CustodyLogsView() {
                             </span>
                             <div className="flex flex-wrap gap-1.5">
                               {entry.items.map((it) => {
-                                const delivery = deliveryMap.get(it.lotCode)
+                                const delivery = getDeliveryInfo(deliveryMap, it.lotCode, entry.targetStation)
                                 const isReceived = delivery?.isReceived
                                 return (
                                   <button
@@ -982,7 +1166,7 @@ export default function CustodyLogsView() {
                   const iconConfig = getEventIconConfig(log.actionType)
                   const IconComponent = iconConfig.icon
                   const operatorName = formatOperatorName(log.userId)
-                  const deliveryInfo = log.actionType === 'SCAN_OUT' ? deliveryMap.get(log.lotCode) : null
+                  const deliveryInfo = log.actionType === 'SCAN_OUT' ? getDeliveryInfo(deliveryMap, log.lotCode, log.targetStation) : null
                   const targetStationLabel = formatStationName(
                     log.targetStation || deliveryInfo?.stationId || 'Divisi Tujuan',
                     true
@@ -1002,12 +1186,15 @@ export default function CustodyLogsView() {
                       badgeVariant = 'warning'
                       badgeText = 'Menunggu diterima'
                     }
-                  } else if (act === 'SCAN_IN' || act === 'PULL_SCAN_IN' || act === 'STOCK_IN') {
+                  } else if (act === 'SCAN_IN' || act === 'PULL_SCAN_IN' || act === 'STOCK_IN' || act === 'SALES_STAGED_ACC') {
                     badgeVariant = 'success'
                     badgeText = 'Diterima'
-                  } else if (act === 'CONSUMED' || act === 'MATERIAL_USED') {
+                  } else if (act === 'CONSUMED' || act === 'MATERIAL_CONSUMED' || act === 'MATERIAL_USED') {
                     badgeVariant = 'neutral'
                     badgeText = 'Habis terpakai'
+                  } else if (act === 'MATERIAL_STORED_IN_ROOM') {
+                    badgeVariant = 'info'
+                    badgeText = 'Disimpan di ruangan'
                   } else if (act === 'QR_PRINTED' || act === 'LOT_GENERATED') {
                     badgeVariant = 'neutral'
                     badgeText = 'QR dicetak'
@@ -1120,133 +1307,6 @@ export default function CustodyLogsView() {
         </div>
       )}
 
-      {/* 7. Modal Bottom-Sheet Filter Lanjutan */}
-      <Modal
-        isOpen={isFilterModalOpen}
-        onClose={() => setIsFilterModalOpen(false)}
-        title="Filter & urutkan riwayat"
-        subtitle="Atur kriteria data aktivitas yang ditampilkan"
-        size="sm"
-      >
-        <div className="space-y-4">
-          {/* Pilihan Divisi (Khusus PPIC / Supervisor) */}
-          {isSupervisor && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#2C3E50] block">
-                Divisi produksi
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {DIVISION_TABS.map((tab) => {
-                  const isSelected = selectedDivision === tab.id
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setSupervisorDivision(tab.id)
-                        setCurrentPage(1)
-                      }}
-                      className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
-                        isSelected
-                          ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
-                          : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Pilihan Rentang Waktu (Khusus PPIC / Supervisor, Default: Semua Waktu) */}
-          {isSupervisor && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#2C3E50] block">
-                Rentang waktu
-              </label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {DATE_SCOPE_OPTIONS.map((opt) => {
-                  const isSelected = effectiveDateScope === opt.id
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setDateScopeOverride(opt.id)
-                        setCurrentPage(1)
-                      }}
-                      className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold transition text-left cursor-pointer border truncate ${
-                        isSelected
-                          ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
-                          : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Urutan Waktu */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-[#2C3E50] block">
-              Urutan waktu
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSortOrder('NEWEST_FIRST')
-                  setCurrentPage(1)
-                }}
-                className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-center cursor-pointer border ${
-                  sortOrder === 'NEWEST_FIRST'
-                    ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
-                    : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                }`}
-              >
-                Terbaru dahulu
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSortOrder('OLDEST_FIRST')
-                  setCurrentPage(1)
-                }}
-                className={`min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-center cursor-pointer border ${
-                  sortOrder === 'OLDEST_FIRST'
-                    ? 'bg-[#4685ac] text-white border-[#4685ac] shadow-2xs'
-                    : 'bg-white text-[#6B7B8D] border-[#EDE8DF] hover:bg-[#F5F1EB]'
-                }`}
-              >
-                Terlama dahulu
-              </button>
-            </div>
-          </div>
-
-          {/* Tombol Aksi Modal */}
-          <div className="flex items-center justify-between pt-3 border-t border-[#EDE8DF] gap-2">
-            <button
-              type="button"
-              onClick={handleResetFilter}
-              className="min-h-[44px] px-3 py-2 text-xs font-semibold text-[#6B7B8D] hover:text-[#2C3E50] cursor-pointer transition rounded-xl"
-            >
-              Reset default
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFilterModalOpen(false)}
-              className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-[#4685ac] text-white hover:bg-[#3A6B80] cursor-pointer shadow-xs transition active:scale-95"
-            >
-              Selesai
-            </button>
-          </div>
-        </div>
-      </Modal>
 
       {/* 8. Bottom Sheet Perjalanan Lengkap Satu Kode (Lifecycle Timeline) */}
       <Modal

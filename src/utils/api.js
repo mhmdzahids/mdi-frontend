@@ -38,23 +38,12 @@ export function getActiveRequestsCount() {
 }
 
 export function getStoredToken() {
-  if (inMemoryToken) return inMemoryToken
-  try {
-    const raw = localStorage.getItem('mdi_production1_storage')
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      const token = parsed.state?.authToken || null
-      if (token) inMemoryToken = token
-      return token
-    }
-  } catch {
-    // Abaikan jika localStorage tidak dapat diakses
-  }
-  return null
+  return inMemoryToken || null
 }
 
 export async function apiFetch(url, options = {}) {
   const isSilent = Boolean(options.silent)
+  const skipAuthRedirect = Boolean(options.skipAuthRedirect)
   if (!isSilent) {
     activeRequestsCount++
     notifyListeners()
@@ -86,25 +75,27 @@ export async function apiFetch(url, options = {}) {
 
   const nativeOptions = { ...options }
   delete nativeOptions.silent
+  delete nativeOptions.skipAuthRedirect
 
   try {
     const res = await fetch(url, {
       ...nativeOptions,
+      credentials: 'include',
       headers: mergedHeaders
     })
 
-    // 401 Session Interceptor: tangani token kedaluwarsa atau tidak valid
-    if (res.status === 401) {
-      const isAuthUrl = url.includes('/auth/login')
-      // Hanya proses logout jika request dikirim menggunakan token dan bukan proses login
-      if (token && !isAuthUrl) {
+    // 401 Session Interceptor: tangani sesi/token kedaluwarsa atau dicabut
+    if (res.status === 401 && !skipAuthRedirect) {
+      const isAuthUrl = url.includes('/auth/login') || url.includes('/auth/logout')
+      if (!isAuthUrl) {
         try {
           const { useProduction1Store } = await import('../store/production1Store')
-          const currentToken = useProduction1Store.getState().authToken
-          // Pastikan token yang ditolak adalah token yang aktif saat ini, bukan sisa request sebelum login
-          if (!currentToken || currentToken === token) {
+          const storeState = useProduction1Store.getState()
+          const currentToken = storeState.authToken
+          const isCurrentlyAuth = Boolean(storeState.isAuthenticated || currentToken)
+          if (isCurrentlyAuth && (!token || !currentToken || currentToken === token)) {
             inMemoryToken = null
-            useProduction1Store.getState().logout()
+            storeState.logout({ skipRemote: true })
             if (typeof window !== 'undefined' && window.location.hash !== '#/login') {
               window.location.hash = '#/login'
             }
